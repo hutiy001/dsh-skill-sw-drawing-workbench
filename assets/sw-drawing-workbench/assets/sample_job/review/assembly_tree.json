@@ -1,0 +1,15 @@
+{
+  "assembly": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\sw2024-selftest-sk48hm8n\\run-sample\\assembly.SLDASM",
+  "log": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\sw2024-selftest-sk48hm8n\\tree_missing.log",
+  "parsed": {
+    "count": null,
+    "names": null,
+    "mate_count": null
+  },
+  "status": "FAILED",
+  "error_code": "ASSEMBLY_TREE_MISSING",
+  "error_detail": "日志中未找到 COMPONENT_COUNT / COMPONENT_LIST，宏可能没执行到组件枚举段落（或装配体根本没有组件树）: C:\\Users\\Administrator\\AppData\\Local\\Temp\\sw2024-selftest-sk48hm8n\\tree_missing.log",
+  "judged_at": "2026-11-02T22:38:28+08:00",
+  "evidence_missing": true,
+  "missing": {}
+}

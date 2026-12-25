@@ -1,0 +1,163 @@
+# ============================================================================
+# cad_job.yaml 空白模板
+#
+# 使用方式：复制本文件到 C:/cad/run/<job_id>/cad_job.yaml 后填写。
+# 规则：
+#   * 所有未知的工程值写 value: null + status: unknown，禁止编数值
+#   * 禁止新增 schema 之外的字段（validate_contract.py 会拒绝未知字段）
+#   * base_dir / standard_library 必须真实存在
+# ============================================================================
+
+job:
+  id: ""                       # 必填，运行目录名即 <job_id>
+  type: assembly               # assembly | batch
+  source_policy: copy_on_write # 不允许 in_place：源文件只读
+  # v1.18.0 教材方法论：装配方法是设计前决策（清华社 SW2021 第5章 5.2/5.3）
+  # bottom_up  = 零件先设计好、按预设装配关系组装、子装配→总装
+  # top_down   = 空总装 + 新零部件参考已有几何
+  # layout_sketch = 先建顶层布局骨架，零件从骨架长出（大装配推荐）
+  assembly_method: ""          # bottom_up | top_down | layout_sketch
+  motion_summary: ""           # 一句话：几条转动轴 / 几个滑块 / 其余固定
+
+source:
+  base_dir: ""                 # 必填，源文件目录，必须存在
+  files:
+    - path: ""                 # 必填，相对于 base_dir
+      role: base               # base | component
+      # config: ""             # 可选，零件配置名
+  standard_library: ""         # 可选，只读标准件库目录
+
+parameters:
+  # 已知量示例
+  # shaft_diameter:
+  #   value: 25.0
+  #   unit: mm
+  #   provenance: design_brief
+  # 未知量示例（value 与 status 必须成对出现）
+  # center_distance:
+  #   value: null
+  #   status: unknown
+  #   unit: mm
+
+geometry:
+  hard_locks:                  # 每一项必须含 name / nominal / tolerance / unit
+    - name: ""
+      nominal: 0.0
+      tolerance: 0.0
+      unit: mm
+  anchors:                     # semantic_ref 的解析来源，坐标以装配体原点为基准
+    - name: ""                 # 可写 "main_bore_axis"
+      component: ""            # 可写 "housing"，则引用名为 "housing.main_bore_axis"
+      at: [0.0, 0.0, 0.0]      # 必须是三元数组
+  coordinate_system: assembly_origin
+
+assembly:
+  base_component: ""          # 必须出现在 source.files 且 role=base
+  components:
+    - name: ""
+      source: ""
+      quantity: 1
+      # spec_source（v1.8.0 硬闸）：尺寸从哪查来的。真实零件建模前必须先
+      # 联网检索真实规格；kind 不许 user（一句话不是规格）不许 design_brief
+      # （自述没查过）。联网类必须留 url 或 query + 查到的 dims。
+      # 教学夹具尺寸由任务书参数给定 → kind: derived + from 写明推导来源。
+      # spec_source:
+      #   kind: standard            # web_search|web|standard|datasheet|vendor|
+      #                             # partlib_measured|derived
+      #   ref: "GB/T 276（深沟球轴承 62xx）"
+      #   query: "6204 bearing d D B dimensions"
+      #   dims: "20×47×12"          # 检索到的关键尺寸（建模依据）
+      # shape_source（v1.8.3 硬闸）：形状走 W3 哪条取形通道。
+      # 尺寸真 ≠ 形状真：pc-case-atx-002 每件尺寸都检索过，主板/电源/散热器
+      # 却仍是长方体——形状没有出处，闸门管不到它。
+      # 通道专属证据：toolbox_local→ref(主件@配置)；local_library→ref+scale_target_mm；
+      # online_model→url；webshape_forge→url+forge_type+spec；
+      # partforge→forge_type(必须是 partforge 表里有的原型)+spec；
+      # derived_geometry→derived_from（真实硬件近似时再写 fallback_reason）。
+      # shape_source:
+      #   kind: partforge           # toolbox_local|local_library|online_model|
+      #                             # webshape_forge|partforge|derived_geometry
+      #   forge_type: axial_fan     # partforge.py list 里的原型名或中文别名
+      #   spec: "120x25"
+  # ── v1.18.0 教材方法论四段（W2 必填，W2.5 编译，W3 从骨架长出零件）──
+  # 详见 SKILL.md「步骤 2.7 装配规划」与 references/textbook_method.md
+  method: ""                   # 必须与 job.assembly_method 一致
+  layout:                      # 教材 5.1.3：设计最初阶段的顶层骨架
+    axes:
+      - name: ""               # 命名轴线，如 axis_convey
+        origin: [0.0, 0.0, 0.0]
+        dir: [1.0, 0.0, 0.0]
+    faces:
+      - name: ""               # 定位端面，如 face_seat
+        origin: [0.0, 0.0, 0.0]
+        normal: [1.0, 0.0, 0.0]
+  subassemblies:               # 教材 5.2：≥8 件不许全平铺
+    - name: ""                 # 功能模块名
+      members: []              # members 并集必须等于零件表
+      layout_ref: ""           # 挂在 layout 哪条轴上
+  interface_plan:              # 教材台虎钳案例：每对接口 2 条配合
+    - id: "IF01"
+      between: ["", ""]        # 两个组件名
+      has_hole: true           # 教材技术要点：有孔件才许 concentric
+      mates:
+        - {type: concentric, ref: ""}   # 同轴心 @ 孔边线
+        - {type: coincident,  ref: ""}  # 重合 @ 台阶面（或 distance 定距）
+      motion_after: fixed      # fixed | revolute | sliding
+      intentional_dofs: []     # 刻意保留的自由度，如 [绕轴转]
+  dof_plan:                    # 教材 5.1.2：每零件 6 自由度
+    - component: ""
+      motion_class: fixed      # fixed | revolute | sliding
+      target_removed: 6        # fixed=6 / revolute=5 / sliding=4
+      intentional_dofs: []     # 刻意保留，如 [绕轴转]
+  # 注：assembly.mates 由 W2.5 的 assembly_plan.py compile 从 interface_plan
+  #     编译生成，写合同时不要手工凑 mates（教材：配合必须是预设的）。
+  mates:
+    - type: concentric         # concentric|coincident|distance|parallel|
+                               # perpendicular|tangent|angle|gear|lock
+      between: ["", ""]        # 两个组件名（基座用零件名去扩展名）
+      # axis: Z                # X | Y | Z
+      # lock_rotation: false
+      # value: 0.0             # distance(mm) / angle(deg) / gear(比值或 [num, den])
+      # align: aligned         # aligned | anti_aligned | closest
+      # entities:              # 必填（除非该装配没有配合）
+      #   - component: ""      #   组件实例名
+      #     entity: ""         #   SW 里的实体名，例如 "Axis1" / "Front Plane"
+      #     type: AXIS         #   PLANE|FACE|AXIS|EDGE|SKETCH|DATUMPOINT|VERTEX
+      #   - component: ""
+      #     entity: ""
+      #     type: AXIS
+  # template: ""               # 可选，SW2024 装配体模板 .asmdot 路径
+
+acceptance:
+  rebuild:
+    max_errors: 0
+  interference:
+    max_volume_mm3: 0.0        # 必填，装配体默认 0.0（零干涉）
+    treat_coincidence_as_interference: false
+  body_count:
+    expected: 1
+  stl_assertions:
+    watertight: true
+    volume_tolerance_pct: 2.0
+    bounding_box_tolerance_mm: 0.5
+    # expected_volume_mm3: 0.0   # 可选；不填则以 SW 质量属性为基线
+    # expected_bbox_mm: [0.0, 0.0, 0.0]  # 可选；不填则跳过包围盒门禁
+  # visual / exploded_view 已于 v1.6.3 移除：
+  #   两者的实现（ShowNamedView2 截图、CreateExplodedView 加步）都在 VBA 宏里，
+  #   而本机 RunMacro 恒 False。合同里写这两段会被 validate_contract.py 直接拒绝
+  #   —— 拒绝而不是静默忽略，避免"以为做了爆炸图"。
+  # assembly_identity:           # 可选，装配体身份门禁（真实装配体 vs 复合体）
+  #   expected_components: 8     #   期望的组件实例总数（base 1 + Σ quantity）
+  #   require_named: true        #   要求每个组件有非空名字
+  #   forbid_compound: true      #   名单里出现 COMPOUND/PART1 等占位名即判失败
+
+outputs:
+  required:
+    - "*.SLDASM"
+    - "export/assembly.stl"
+    - "review/review_report.json"
+
+recovery:
+  max_retries: 2
+  quarantine_on_failure: true
+  resume_from_breakpoint: true

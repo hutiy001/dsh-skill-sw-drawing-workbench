@@ -1,0 +1,6 @@
+# SW工作台技能 bundle
+# 只插一行：把 SKILL.md 注册进 ctx.skills，供任意 Agent 的技能目录发现。
+# 不挂工具、不改预设、不改其它插件配置，因此不需要 realm/isolation 处理。
+- insert:
+    - id: skill-sw-drawing-workbench
+      name: 'dsh-skill-sw-drawing-workbench'

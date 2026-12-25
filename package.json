@@ -1,0 +1,52 @@
+{
+  "name": "dsh-skill-sw-drawing-workbench",
+  "version": "1.8.3.8",
+  "type": "module",
+  "description": "SW工作台技能插件：把自然语言设计方案自动转化为 SolidWorks 2024 装配体，生成设计合同、Feature Graph IR 与构建配方，经 comtypes 早绑定完成原生装配，并通过身份/mesh/干涉/配合构型/能动性/结构取证/散落检测/目视八道门禁后交付可编辑 STEP 装配体。",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-skill",
+    "solidworks",
+    "solidworks-2024",
+    "cad",
+    "assembly",
+    "agent-skill"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hutiy001/dsh-skill-sw-drawing-workbench.git"
+  },
+  "homepage": "https://github.com/hutiy001/dsh-skill-sw-drawing-workbench#readme",
+  "bugs": {
+    "url": "https://github.com/hutiy001/dsh-skill-sw-drawing-workbench/issues"
+  },
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale",
+    "assets",
+    "docs",
+    "scripts",
+    "README.md"
+  ],
+  "scripts": {
+    "verify": "node scripts/verify-bundle.mjs ."
+  },
+  "dsh": {
+    "displayName": "SW工作台技能",
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

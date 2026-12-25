@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" role="img" aria-label="SW工作台技能流程">
+  <rect width="640" height="300" rx="12" fill="#f7f9fb"/>
+  <text x="28" y="42" font-family="sans-serif" font-size="20" font-weight="700" fill="#243746">SW工作台 · SolidWorks 2024 装配体自动化</text>
+  <text x="28" y="64" font-family="sans-serif" font-size="12" fill="#5b7080">DSH 技能插件 · 原生 comtypes 早绑定 · 八道门禁 · 可编辑 STEP 交付</text>
+  <g font-family="sans-serif" font-size="13" fill="#243746" text-anchor="middle">
+    <rect x="28" y="96" width="106" height="62" rx="8" fill="#ffffff" stroke="#2f6f8f" stroke-width="2"/>
+    <text x="81" y="121" font-weight="700">自然语言</text><text x="81" y="141" font-size="11">设计方案</text>
+    <rect x="158" y="96" width="106" height="62" rx="8" fill="#ffffff" stroke="#2f6f8f" stroke-width="2"/>
+    <text x="211" y="121" font-weight="700">合同 / IR</text><text x="211" y="141" font-size="11">构建配方</text>
+    <rect x="288" y="96" width="106" height="62" rx="8" fill="#eaf3f7" stroke="#2f6f8f" stroke-width="2"/>
+    <text x="341" y="121" font-weight="700">SW2024 COM</text><text x="341" y="141" font-size="11">原生装配</text>
+    <rect x="418" y="96" width="106" height="62" rx="8" fill="#ffffff" stroke="#b8552f" stroke-width="2"/>
+    <text x="471" y="121" font-weight="700">八道门禁</text><text x="471" y="141" font-size="11">取证 / 干涉 / 目视</text>
+    <rect x="548" y="96" width="66" height="62" rx="8" fill="#fbeee8" stroke="#b8552f" stroke-width="2"/>
+    <text x="581" y="121" font-weight="700" font-size="12">STEP</text><text x="581" y="141" font-size="11">装配体</text>
+  </g>
+  <g fill="#2f6f8f">
+    <path d="M136 127h18l-5-5v10l5-5z"/><path d="M266 127h18l-5-5v10l5-5z"/>
+    <path d="M396 127h18l-5-5v10l5-5z"/><path d="M526 127h18l-5-5v10l5-5z"/>
+  </g>
+  <rect x="28" y="186" width="586" height="84" rx="8" fill="#ffffff" stroke="#d5e0e7" stroke-width="1.5"/>
+  <text x="46" y="208" font-family="sans-serif" font-size="13" font-weight="700" fill="#2f6f8f">五级取形</text>
+  <text x="46" y="231" font-family="sans-serif" font-size="12" fill="#405666">T-1 SW Toolbox 标准件  &gt;  T0 本地模型库  &gt;  T1 在线模型库  &gt;  T2 网络取形  &gt;  T3 原型锻造</text>
+  <text x="46" y="253" font-family="sans-serif" font-size="11" fill="#6a7f8d">任一会话可加载 · 技能正文从 assets/ 实时重读 · 自检 node scripts/verify-bundle.mjs .</text>
+</svg>

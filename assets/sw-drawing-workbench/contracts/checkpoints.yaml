@@ -1,0 +1,161 @@
+# ============================================================================
+# 回滚断点表（阶梯 1）— sw2024-assembly-automation
+#
+# 这张表回答一个此前只写在 SKILL.md 散落文字里、执行时没人算得清的问题：
+#   「这道闸红了，该退回哪一步？退回去之后，总线上的哪些证据作废了？」
+#
+# 第三个问题才是关键。技能里反复出现的假失败有一半是**证据没作废**造成的：
+# 上一轮的 interference.json 还在 review/ 里躺着，报告照样读它，于是
+# 重跑一遍仍然拿旧结论判新装配体。
+#
+# 字段说明：
+#   invalidates —— 回滚后必须删除/重生的构件 id（对应 subsystem_contract.artifacts）
+#   rerun       —— 最小重跑集（不是"整条重跑"）
+#   needs_sw    —— 是否必须占用 SolidWorks（决定能否离线重判）
+# ============================================================================
+
+meta:
+  name: "回滚断点表"
+  version: "1.0.0"
+  created: "2026-10-26"
+  checkpoint_file: "checkpoint.json"
+  stages_key: "stages"
+  last_status_key: "last_status"
+  note: "断点文件由 assemble_report.py 写；本表只声明边界，不改写断点内容。"
+
+# ---------------------------------------------------------------------------
+# 正向断点：一次成功运行会依次踩过这些点
+# ---------------------------------------------------------------------------
+points:
+  - id: CP-1
+    name: 合同通过
+    produced_by: validate_contract.py
+    evidence: [contract_fingerprint]
+    note: "指纹落盘后合同视为冻结；此后改合同必须重算指纹，否则总判会判不符"
+
+  - id: CP-2
+    name: 取形完成
+    produced_by: step2sldprt.py
+    evidence: [recipe]
+    note: "零件文件回填进合同 source.files 与 IR components[].source"
+
+  - id: CP-3
+    name: 配方就绪
+    produced_by: generate_recipe.py
+    evidence: [recipe]
+    note: "IR 与合同的 job_id 双向对账（退出码 10）过了才算就绪"
+
+  - id: CP-4
+    name: 装配落盘
+    produced_by: build_assembly.py
+    evidence: [assembly_sldasm, build_log, native_build]
+    note: "判据是 SAVED_VERIFY 回读落盘文件 PASS，不是内存对象 PASS"
+
+  - id: CP-5
+    name: 几何证据齐
+    produced_by: export_stl.py, probe_interference.py, render_preview.py
+    evidence: [assembly_stl, mass_properties, interference_log, interference_probe,
+               preview_png, visual]
+    note: "缺任何一个，下游门禁会报「证据没造」而不是「门禁太严」"
+
+  - id: CP-6
+    name: 判官全部出结论
+    produced_by: "S6 判官团"
+    evidence: [assembly_tree, mesh_assertions, interference, mate_geometry,
+               dof_probe, structure]
+    note: "弃权（waiver）也是结论，必须落盘；静默 return 会让总判诬告缺证"
+
+  - id: CP-7
+    name: 总判完成
+    produced_by: assemble_report.py
+    evidence: [review_report, checkpoint]
+    note: "终点。此时 overall_status 才具有交付含义"
+
+# ---------------------------------------------------------------------------
+# 反向：每道闸红了退到哪
+# ---------------------------------------------------------------------------
+rollback:
+  - id: RB-CONTRACT
+    gate: contract
+    codes: [CONTRACT_SCHEMA_INVALID, CONTRACT_UNKNOWN_VALUE_FORBIDDEN,
+            CONTRACT_EVIDENCE_MISSING]
+    rollback_to: CP-1 之前（改合同）
+    invalidates: [contract_fingerprint, recipe, assembly_sldasm, build_log, native_build,
+                  assembly_stl, mass_properties, interference_log, interference_probe,
+                  visual, preview_png, assembly_tree, mesh_assertions, interference,
+                  mate_geometry, dof_probe, structure, review_report, checkpoint]
+    rerun: "validate_contract.py → compile_ir.py → generate_recipe.py"
+    needs_sw: false
+    note: "取证缺失（11）回步骤 0.5；改合同后全链证据作废，这是唯一一次全清"
+
+  - id: RB-IDENTITY
+    gate: identity
+    codes: [ASSEMBLY_TREE_MISMATCH, ASSEMBLY_TREE_MISSING]
+    rollback_to: CP-4 之前（插入前）
+    invalidates: [assembly_sldasm, build_log, native_build, assembly_stl,
+                  mass_properties, interference_log, interference_probe, visual,
+                  preview_png, assembly_tree, mesh_assertions, interference,
+                  mate_geometry, dof_probe, structure, review_report, checkpoint]
+    rerun: "build_assembly.py → export_stl.py → probe_interference.py → 判官团"
+    needs_sw: true
+    note: "树不对说明插错了件；不保存废件，直接回插入前"
+
+  - id: RB-MESH
+    gate: mesh
+    codes: [MESH_NOT_WATERTIGHT, VOLUME_OUT_OF_TOLERANCE, BBOX_OUT_OF_TOLERANCE,
+            BODY_COUNT_MISMATCH]
+    rollback_to: CP-5 的导出段
+    invalidates: [assembly_stl, mass_properties, mesh_assertions, structure,
+                  review_report, checkpoint]
+    rerun: "export_stl.py → validate_mesh.py（证据坏了，装配体未必坏）"
+    needs_sw: true
+    note: "体积基线缺失（34）不是几何错，是步骤 3.5 没跑"
+
+  - id: RB-INTERFERENCE
+    gate: interference
+    codes: [INTERFERENCE_EXCEEDED, INTERFERENCE_RESULT_MISSING]
+    rollback_to: 最后一个无干涉断点（通常 CP-4 之前 · 配合段）
+    invalidates: [assembly_sldasm, build_log, native_build, assembly_stl,
+                  mass_properties, interference_log, interference_probe, visual,
+                  preview_png, assembly_tree, mesh_assertions, interference,
+                  mate_geometry, dof_probe, structure, review_report, checkpoint]
+    rerun: "改配合 → build_assembly.py → 步骤 3.5 全部重造"
+    needs_sw: true
+    note: "17（结果缺失）= 检测没跑，不是有干涉；先分清再回滚"
+
+  - id: RB-MATE
+    gate: mate
+    codes: [MATE_GEOMETRY_MISMATCH, COMPONENT_NOT_FOUND]
+    rollback_to: 配合段之前
+    invalidates: [mate_geometry, dof_probe, structure, review_report, checkpoint]
+    rerun: "改配合坐标 → verify_mate_geometry.py"
+    needs_sw: false
+    note: "孔位错多半是合同 CYL 寻址点或杆件朝向错，不必重建装配体"
+
+  - id: RB-DOF
+    gate: dof
+    codes: [DOF_NO_TRANSMIT, DOF_NO_RESPONSE, DOF_DRIVER_FIXED]
+    rollback_to: 配合段之前
+    invalidates: [dof_probe, review_report, checkpoint]
+    rerun: "check_dof.py（只读探针，不改文件）"
+    needs_sw: true
+    note: "探针跑在副本上。传不动 ≠ 能动性判定太严，通常是配合过定义或缺接触"
+
+  - id: RB-STRUCTURE
+    gate: structure
+    codes: [STRUCTURE_MISMATCH, STRUCTURE_DIM_MISMATCH, STRUCTURE_DIM_UNCHECKED,
+            STRUCTURE_REF_MISSING]
+    rollback_to: CP-1 之前（回步骤 0.5 取证 / 改几何）
+    invalidates: [structure, mesh_assertions, review_report, checkpoint]
+    rerun: "verify_structure.py"
+    needs_sw: false
+    note: "24 缺件说明画错了东西，这道闸拦的是其余门禁都拦不住的错"
+
+  - id: RB-VISUAL
+    gate: visual
+    codes: [PREVIEW_BLANK, STL_MISSING]
+    rollback_to: CP-5 的导出段
+    invalidates: [visual, preview_png, review_report, checkpoint]
+    rerun: "render_preview.py"
+    needs_sw: false
+    note: "93 图里几乎没东西 = STL 是空壳；先查导出，再谈目视"

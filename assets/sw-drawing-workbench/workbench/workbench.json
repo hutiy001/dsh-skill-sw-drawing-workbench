@@ -1,0 +1,337 @@
+{
+  "generated_at": "2026-11-02 18:33:36",
+  "contract_version": "1.0.0",
+  "contract_problems": [],
+  "jobs": [
+    {
+      "job_id": "asm-sw2024-sample-001",
+      "run_dir": "C:\\Users\\Administrator\\.dsh\\skills\\sw-drawing-workbench\\assets\\sample_job",
+      "contract_path": "C:\\Users\\Administrator\\.dsh\\skills\\sw-drawing-workbench\\assets\\sample_job\\cad_job.yaml",
+      "contract_present": true,
+      "overall": "FAILED",
+      "gates": [
+        {
+          "id": "identity",
+          "name": "身份门禁",
+          "short": "身份",
+          "owner": "S6",
+          "state": "RED",
+          "label": "红",
+          "detail": "FAILED",
+          "artifact": "review/assembly_tree.json",
+          "fix": "退回 CP-4 之前（插入前） · 重跑 build_assembly.py → export_stl.py → probe_interference.py → 判官团 · 需要 SW：是"
+        },
+        {
+          "id": "mesh",
+          "name": "网格断言",
+          "short": "mesh",
+          "owner": "S6",
+          "state": "MISSING",
+          "label": "缺证",
+          "detail": "mesh_assertions.json 未落盘（validate_mesh.py 未产出）",
+          "artifact": "mesh_assertions.json",
+          "fix": "退回 CP-5 的导出段 · 重跑 export_stl.py → validate_mesh.py（证据坏了，装配体未必坏） · 需要 SW：是"
+        },
+        {
+          "id": "interference",
+          "name": "干涉检查",
+          "short": "干涉",
+          "owner": "S6",
+          "state": "RED",
+          "label": "红",
+          "detail": "FAILED",
+          "artifact": "review/interference.json",
+          "fix": "退回 最后一个无干涉断点（通常 CP-4 之前 · 配合段） · 重跑 改配合 → build_assembly.py → 步骤 3.5 全部重造 · 需要 SW：是"
+        },
+        {
+          "id": "mate",
+          "name": "配合构型",
+          "short": "构型",
+          "owner": "S6",
+          "state": "MISSING",
+          "label": "缺证",
+          "detail": "mate_geometry.json 未落盘（verify_mate_geometry.py 未产出）",
+          "artifact": "mate_geometry.json",
+          "fix": "退回 配合段之前 · 重跑 改配合坐标 → verify_mate_geometry.py · 需要 SW：否"
+        },
+        {
+          "id": "dof",
+          "name": "机构能动性",
+          "short": "能动",
+          "owner": "S6",
+          "state": "NOT_REQUIRED",
+          "label": "未声明",
+          "detail": "合同未声明此门禁",
+          "artifact": "dof_probe.json",
+          "fix": ""
+        },
+        {
+          "id": "structure",
+          "name": "结构取证",
+          "short": "结构",
+          "owner": "S6",
+          "state": "MISSING",
+          "label": "缺证",
+          "detail": "structure.json 未落盘（verify_structure.py 未产出）",
+          "artifact": "structure.json",
+          "fix": "退回 CP-1 之前（回步骤 0.5 取证 / 改几何） · 重跑 verify_structure.py · 需要 SW：否"
+        },
+        {
+          "id": "visual",
+          "name": "目视验收",
+          "short": "目视",
+          "owner": "S7",
+          "state": "MISSING",
+          "label": "缺证",
+          "detail": "visual_verdict.json 未落盘（verify_visual.py 未产出）",
+          "artifact": "visual_verdict.json",
+          "fix": "退回 CP-5 的导出段 · 重跑 render_preview.py · 需要 SW：否"
+        }
+      ],
+      "artifacts": [
+        {
+          "id": "cad_job",
+          "file": "cad_job.yaml",
+          "owner": "S1",
+          "producer": "validate_contract.py",
+          "present": true,
+          "status": null,
+          "mtime": "10-27 00:34",
+          "path": "C:\\Users\\Administrator\\.dsh\\skills\\sw-drawing-workbench\\assets\\sample_job\\cad_job.yaml"
+        },
+        {
+          "id": "contract_fingerprint",
+          "file": "contract_fingerprint.json",
+          "owner": "S3",
+          "producer": "validate_contract.py",
+          "present": true,
+          "status": null,
+          "mtime": "11-02 18:31",
+          "path": "C:\\Users\\Administrator\\.dsh\\skills\\sw-drawing-workbench\\assets\\sample_job\\contract_fingerprint.json"
+        },
+        {
+          "id": "recipe",
+          "file": "vba_recipe.json",
+          "owner": "S3",
+          "producer": "generate_recipe.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "assembly_sldasm",
+          "file": "assembly.SLDASM",
+          "owner": "S4",
+          "producer": "build_assembly.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "build_log",
+          "file": "vba_exec.log",
+          "owner": "S4",
+          "producer": "build_assembly.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "native_build",
+          "file": "native_build.json",
+          "owner": "S4",
+          "producer": "build_assembly.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "assembly_stl",
+          "file": "assembly.stl",
+          "owner": "S5",
+          "producer": "export_stl.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "mass_properties",
+          "file": "mass_properties.json",
+          "owner": "S5",
+          "producer": "export_stl.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "interference_log",
+          "file": "interference.log",
+          "owner": "S5",
+          "producer": "probe_interference.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "interference_probe",
+          "file": "interference_probe.json",
+          "owner": "S5",
+          "producer": "probe_interference.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "visual",
+          "file": "visual.json",
+          "owner": "S5",
+          "producer": "render_preview.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "visual_review",
+          "file": "visual_review.json",
+          "owner": "S5",
+          "producer": "visual_signoff.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "visual_verdict",
+          "file": "visual_verdict.json",
+          "owner": "S6",
+          "producer": "verify_visual.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "preview_png",
+          "file": "preview.png",
+          "owner": "S5",
+          "producer": "render_preview.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "assembly_tree",
+          "file": "review/assembly_tree.json",
+          "owner": "S6",
+          "producer": "validate_assembly_tree.py",
+          "present": true,
+          "status": "FAILED",
+          "mtime": "11-02 18:31",
+          "path": "C:\\Users\\Administrator\\.dsh\\skills\\sw-drawing-workbench\\assets\\sample_job\\review\\assembly_tree.json"
+        },
+        {
+          "id": "mesh_assertions",
+          "file": "mesh_assertions.json",
+          "owner": "S6",
+          "producer": "validate_mesh.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "interference",
+          "file": "review/interference.json",
+          "owner": "S6",
+          "producer": "validate_interference.py",
+          "present": true,
+          "status": "FAILED",
+          "mtime": "11-02 18:31",
+          "path": "C:\\Users\\Administrator\\.dsh\\skills\\sw-drawing-workbench\\assets\\sample_job\\review\\interference.json"
+        },
+        {
+          "id": "mate_geometry",
+          "file": "mate_geometry.json",
+          "owner": "S6",
+          "producer": "verify_mate_geometry.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "dof_probe",
+          "file": "dof_probe.json",
+          "owner": "S6",
+          "producer": "check_dof.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "structure",
+          "file": "structure.json",
+          "owner": "S6",
+          "producer": "verify_structure.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "review_report",
+          "file": "review_report.json",
+          "owner": "S7",
+          "producer": "assemble_report.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        },
+        {
+          "id": "checkpoint",
+          "file": "checkpoint.json",
+          "owner": "S7",
+          "producer": "assemble_report.py",
+          "present": false,
+          "status": null,
+          "mtime": "",
+          "path": null
+        }
+      ],
+      "suspicions": [],
+      "summary": {
+        "GREEN": 0,
+        "RED": 2,
+        "MISSING": 4,
+        "WAIVED": 0,
+        "NOT_REQUIRED": 1,
+        "UNSOUND": 0
+      },
+      "visual_signoff": {
+        "signed": false,
+        "reviewer": null,
+        "signed_at": null,
+        "findings": [],
+        "verdict": null,
+        "stale": false
+      },
+      "checkpoint": {
+        "last_status": null,
+        "fingerprint": null,
+        "stages": {}
+      }
+    }
+  ]
+}

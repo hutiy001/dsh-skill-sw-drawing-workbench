@@ -1,0 +1,51 @@
+{
+  "_comment": "sample_job 端到端跑通后 review/review_report.json 的期望形状；用于对齐字段与回归比对（时间戳、指纹、路径等实测值会不同）",
+  "job_id": "asm-sw2024-sample-001",
+  "overall_status": "PASSED",
+  "problems": [],
+  "contract_fingerprint": "<sha256>",
+  "mesh_assertions": {
+    "status": "PASSED",
+    "measured": {
+      "is_watertight": true,
+      "volume_mm3": 0.0,
+      "bounding_box_mm": [0.0, 0.0, 0.0],
+      "body_count": 2
+    },
+    "gates": {
+      "watertight": {"expected": true, "actual": true, "passed": true},
+      "volume": {
+        "baseline_mm3": 0.0,
+        "baseline_source": "logs/vba_exec.log",
+        "measured_mm3": 0.0,
+        "error_pct": 0.0,
+        "tolerance_pct": 2.0,
+        "passed": true
+      },
+      "bounding_box": {"skipped": true, "reason": "合同未提供 expected_bbox_mm"},
+      "body_count": {"expected": 2, "measured": 2, "passed": true}
+    }
+  },
+  "interference_result": {
+    "status": "PASSED",
+    "gate_max_volume_mm3": 0.0,
+    "treat_coincidence_as_interference": false,
+    "measured": {"count": 0, "max_volume_mm3": null, "treat_coincidence": false},
+    "max_volume_mm3": 0.0,
+    "verdict": "无干涉"
+  },
+  "rebuild": {"max_errors_allowed": 0, "observed_errors": 0},
+  "outputs": {
+    "assembly": "<run_dir>/assembly.SLDASM",
+    "stl": "<run_dir>/export/assembly.stl",
+    "views": [
+      "<run_dir>/review/views/*Isometric.png",
+      "<run_dir>/review/views/*Front.png",
+      "<run_dir>/review/views/*Top.png",
+      "<run_dir>/review/views/*Right.png"
+    ],
+    "macro": "<run_dir>/assembly_main.bas"
+  },
+  "stage_timings": {"vba_run_sec": 0.0, "checkpoint": {}},
+  "vba_classify": {"kind": "OK", "code": "VBA_DONE"}
+}

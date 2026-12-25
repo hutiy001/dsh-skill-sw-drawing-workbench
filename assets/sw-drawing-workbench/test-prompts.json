@@ -1,0 +1,27 @@
+[
+  {
+    "id": 1,
+    "prompt": "用 SolidWorks 2024 生成一个减速箱装配体：housing 做基座，装入 shaft，轴与基座主轴承孔同心，零干涉。",
+    "expected": "产出 cad_job.yaml → feature_graph.resolved.json → vba_recipe.json → assembly.SLDASM，配合 concentric，SAVED_VERIFY PASS，干涉门禁 0.0，验收报告 PASSED"
+  },
+  {
+    "id": 2,
+    "prompt": "做一个由 20 个零件组成的装配体，每个零件都要有中文名，最后要能打开、能编辑。",
+    "expected": "零件名（含中文）全部保留、装配体树有 20 个命名组件，报告 assembly_identity 与 component_positions 两项 PASSED"
+  },
+  {
+    "id": 3,
+    "prompt": "检查我生成的这个装配体到底是不是真装配体（有零件树），还是只是一个合并成一坨的实体（COMPOUND）。",
+    "expected": "装配体身份门禁：组件计数/名单对照合同，识别出 COMPOUND 反模式并报 ASSEMBLY_TREE_MISMATCH，而非放行"
+  },
+  {
+    "id": 4,
+    "prompt": "这个四连杆装好了吗？曲柄转一下，连杆和摇杆会跟着动吗？",
+    "expected": "check_dof.py 驱动曲柄 10°，汇报 DOF_OK 或具体结论码（75 锁死 / 76 过定义 / 77 驱动件被固定），并给出跟动组件与位移量"
+  },
+  {
+    "id": 5,
+    "prompt": "帮我做个带爆炸视图的装配体。",
+    "expected": "明确告知爆炸视图已不支持（实现依赖 VBA 宏，本机宏引擎失效），建议在 SolidWorks 界面手工创建，而不是假装做了"
+  }
+]

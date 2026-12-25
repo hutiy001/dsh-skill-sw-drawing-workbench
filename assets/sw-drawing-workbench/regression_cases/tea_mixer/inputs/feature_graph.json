@@ -1,0 +1,326 @@
+{
+  "ir_version": "1.0",
+  "kind": "assembly",
+  "job_id": "tea_mixer",
+  "base": {
+    "source": "精混腔壳体.SLDPRT",
+    "placement": {
+      "origin": [
+        -1300.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "mixer_axis"
+    }
+  },
+  "components": [
+    {
+      "name": "精混腔入口端盖",
+      "source": "精混腔入口端盖.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "mixer_axis",
+        "rotation": [
+          0,
+          90,
+          0
+        ],
+        "origin": [
+          -1340.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "下游抽芯端盖_混合腔",
+      "source": "下游抽芯端盖_混合腔.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "mixer_axis",
+        "rotation": [
+          0,
+          90,
+          0
+        ],
+        "origin": [
+          2600.0,
+          0.0,
+          0.0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "功能梯度螺旋芯",
+      "source": "功能梯度螺旋芯.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "origin": [
+          -1147.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          90.0,
+          0.0
+        ],
+        "origin_ref": "mixer_core_axis"
+      },
+      "mates": []
+    },
+    {
+      "name": "可伸缩喷淋球_1",
+      "source": "可伸缩喷淋球.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "mixer_axis",
+        "origin": [
+          -100.0,
+          0.0,
+          -183.0
+        ],
+        "rotation": [
+          0.0,
+          180.0,
+          0.0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "可伸缩喷淋球_2",
+      "source": "可伸缩喷淋球.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "mixer_axis",
+        "origin": [
+          1100.0,
+          0.0,
+          -183.0
+        ],
+        "rotation": [
+          0.0,
+          180.0,
+          0.0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "排净隔膜阀",
+      "source": "排净隔膜阀.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "mixer_axis",
+        "origin": [
+          2650.0,
+          0.0,
+          -72.0
+        ],
+        "origin_ref": "drain_valve_origin",
+        "rotation": [
+          0.0,
+          90.0,
+          0.0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "输送管",
+      "source": "输送管.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis",
+        "rotation": [
+          0,
+          90,
+          0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "可抽芯变螺距螺旋芯",
+      "source": "可抽芯变螺距螺旋芯.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis",
+        "rotation": [
+          0,
+          90,
+          0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "上游驱动端盖",
+      "source": "上游驱动端盖.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis",
+        "rotation": [
+          0,
+          90,
+          0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "下游抽芯端盖",
+      "source": "下游抽芯端盖.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis",
+        "rotation": [
+          0,
+          90,
+          0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "上方垂直DN80进料接管",
+      "source": "上方垂直DN80进料接管.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis",
+        "origin": [
+          -2818.0,
+          0.0,
+          518.5
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "可拆出料缩径组件",
+      "source": "可拆出料缩径组件.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis",
+        "rotation": [
+          0,
+          90,
+          0
+        ],
+        "origin": [
+          -2086.0,
+          0.0,
+          350.0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "R240大半径弯头",
+      "source": "R240大半径弯头.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis"
+      },
+      "mates": []
+    },
+    {
+      "name": "DN40垂直段",
+      "source": "DN40垂直段.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "throat_center"
+      },
+      "mates": []
+    },
+    {
+      "name": "DN40到DN16锥段",
+      "source": "DN40到DN16锥段.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "throat_center"
+      },
+      "mates": []
+    },
+    {
+      "name": "文丘里管",
+      "source": "文丘里管.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "throat_center",
+        "rotation": [
+          0,
+          90,
+          0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "解碎转子",
+      "source": "解碎转子.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis"
+      },
+      "mates": []
+    },
+    {
+      "name": "氮气吹扫环",
+      "source": "氮气吹扫环.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis"
+      },
+      "mates": []
+    },
+    {
+      "name": "粉仓出口过渡段",
+      "source": "粉仓出口过渡段.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "convey_axis",
+        "rotation": [
+          0,
+          90,
+          0
+        ],
+        "origin": [
+          -2818.0,
+          0.0,
+          591.0
+        ]
+      },
+      "mates": []
+    },
+    {
+      "name": "DN50连接组件",
+      "source": "DN50连接组件.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "origin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "origin_ref": "connector_axis"
+      },
+      "mates": []
+    }
+  ],
+  "mates": [],
+  "acceptance_ref": "cad_job.yaml#/acceptance"
+}

@@ -1,0 +1,22 @@
+# sw绘图工作台 · 运行时依赖
+#
+# 装法（本机 python 是 WorkBuddy 自带 3.13，裸 pip 会装到另一个解释器）：
+#   python -m pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple
+#
+# 为什么锁版本：本机实测环境被清空过两次（build123d/trimesh 全没），
+# 重装时不锁版本的话，build123d 升版会改 API（Rot / Compound(SHAPES) /
+# Part.rotate 的用法与签名都变过），已通过的 132 条自检会集体失效，
+# 而报错形态是「模型长得不对」，不是「导入失败」——极难定位。
+#
+# 缺依赖时的行为：selftest.py 的依赖预检会直接报出缺哪个（退出码 2），
+# 不会跑到一半才崩。partforge.py 缺 build123d 时退 43 并提示用 python -m pip。
+
+PyYAML>=6.0,<7              # validate_contract.py：合同 YAML 解析
+build123d==0.13.0           # partforge.py / make_parts.py：几何内核（连带 OCP 8.0.1）
+trimesh>=4.0                # validate_mesh.py / export_stl.py：STL 水密、体积、连通体
+numpy>=1.26                 # trimesh 的数值依赖
+pillow>=10.0                # render_preview.py：目视签认用的预览图
+
+# ── 可选：只有跑 SolidWorks 自动化（W4/W5 原生通道）才需要 ──
+# comtypes>=1.2             # sw_com.py：SW COM 直调（Windows only）
+# pywin32>=306              # 同上，部分 COM 调用走 win32com

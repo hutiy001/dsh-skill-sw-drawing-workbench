@@ -1,0 +1,86 @@
+{
+  "ir_version": "1.0",
+  "kind": "assembly",
+  "job_id": "four-bar-001",
+  "base": {
+    "source": "机架杆.SLDPRT",
+    "placement": {
+      "semantic_ref": "frame_origin",
+      "rotation": 0
+    }
+  },
+  "components": [
+    {
+      "name": "曲柄",
+      "source": "曲柄.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "crank_origin",
+        "rotation": 60.0
+      },
+      "mates": []
+    },
+    {
+      "name": "连杆",
+      "source": "连杆.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "coupler_origin",
+        "rotation": 32.656
+      },
+      "mates": []
+    },
+    {
+      "name": "摇杆",
+      "source": "摇杆.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "rocker_origin",
+        "rotation": 100.116
+      },
+      "mates": []
+    },
+    {
+      "name": "销轴_A",
+      "source": "销轴_A.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "pin_a_origin",
+        "rotation": 0
+      },
+      "mates": []
+    },
+    {
+      "name": "销轴_B",
+      "source": "销轴_B.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "pin_b_origin",
+        "rotation": 0
+      },
+      "mates": []
+    },
+    {
+      "name": "销轴_C",
+      "source": "销轴_C.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "pin_c_origin",
+        "rotation": 0
+      },
+      "mates": []
+    },
+    {
+      "name": "销轴_D",
+      "source": "销轴_D.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "pin_d_origin",
+        "rotation": 0
+      },
+      "mates": []
+    }
+  ],
+  "mates": [],
+  "acceptance_ref": "cad_job.yaml#/acceptance"
+}

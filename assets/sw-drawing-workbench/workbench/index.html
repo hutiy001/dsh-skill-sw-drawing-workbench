@@ -1,0 +1,70 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SW2024 装配工作台</title><style>
+:root{--ink:#2C2C2A;--ink2:#5F5E5A;--ink3:#888780;--line:rgba(0,0,0,.12);
+--bg:#FFFFFF;--bg2:#FAFAF8;--bg3:#F4F3EF}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg3);color:var(--ink);
+font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+header{padding:22px 28px 14px;background:var(--bg);border-bottom:.5px solid var(--line)}
+h1{margin:0;font-size:17px;font-weight:500}
+.sub{color:var(--ink2);font-size:12px;margin-top:4px}
+.chips{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-size:12px;padding:3px 10px;border-radius:20px;border:.5px solid var(--line);
+background:var(--bg2);color:var(--ink2)}
+main{padding:18px 28px 40px;max-width:1180px;margin:0 auto}
+.job{background:var(--bg);border:.5px solid var(--line);border-radius:12px;
+padding:16px 18px;margin-bottom:18px}
+.jobhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.jid{font-size:15px;font-weight:500}
+.verdict{font-size:12px;padding:2px 9px;border-radius:5px;border:.5px solid}
+.v-pass{background:#E1F5EE;border-color:#0F6E56;color:#04342C}
+.v-fail{background:#FCEBEB;border-color:#A32D2D;color:#501313}
+.v-empty{background:#F1EFE8;border-color:#888780;color:#444441}
+.path{font-size:11px;color:var(--ink3);width:100%;word-break:break-all;
+font-family:ui-monospace,Consolas,monospace}
+.lamps{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin:14px 0}
+.lamp{border:.5px solid;border-radius:8px;padding:9px 6px;text-align:center}
+.lname{font-size:12px;font-weight:500;color:inherit}
+.lstate{font-size:11px;margin-top:2px;opacity:.85}
+.ldet{font-size:10px;margin-top:3px;opacity:.7;word-break:break-all;line-height:1.35}
+.s-green{background:#E1F5EE;border-color:#0F6E56;color:#04342C}
+.s-red{background:#FCEBEB;border-color:#A32D2D;color:#501313}
+.s-missing{background:#FAEEDA;border-color:#854F0B;color:#412402}
+.s-waived{background:#EEEDFE;border-color:#534AB7;color:#26215C}
+.s-notreq{background:#F4F3EF;border-color:#B4B2A9;color:#444441}
+.s-unsound{background:#FBEAF0;border-color:#993556;color:#4B1528}
+.susp{border-left:2px solid #A32D2D;background:#FCEBEB;padding:9px 12px;
+border-radius:0 8px 8px 0;margin:10px 0;font-size:12px;color:#501313}
+.susp.med{border-color:#854F0B;background:#FAEEDA;color:#412402}
+.susp.low{border-color:#888780;background:#F4F3EF;color:#444441}
+.susp b{font-weight:500}
+/* 目视签认：这一条不是「指标」，是「有没有人看过」 */
+.vis{margin:10px 0 2px;padding:9px 12px;border-left:2px solid #888780;
+background:#F4F3EF;color:#3B3A36;font-size:12.5px}
+.vis b{font-weight:500}
+.vis.ok{border-color:#0F6E56;background:#E1F5EE;color:#04342C}
+.vis.stale{border-color:#A32D2D;background:#FCEBEB;color:#501313}
+.vis.bad{border-color:#A32D2D;background:#FCEBEB;color:#501313}
+.vis.warn{border-color:#854F0B;background:#FAEEDA;color:#412402}
+.vis .fnd{margin:3px 0 0 14px;font-size:12px;opacity:.85}
+.fixes{margin:10px 0 4px;font-size:12px;color:var(--ink2)}
+.fixes div{padding:3px 0}
+.fixes code{background:var(--bg3);padding:1px 5px;border-radius:4px;
+font-family:ui-monospace,Consolas,monospace;font-size:11px}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+th{text-align:left;font-weight:500;color:var(--ink2);padding:6px 8px;
+border-bottom:.5px solid var(--line);white-space:nowrap}
+td{padding:5px 8px;border-bottom:.5px solid rgba(0,0,0,.06);vertical-align:top}
+td.mono{font-family:ui-monospace,Consolas,monospace;font-size:11px;
+word-break:break-all;color:var(--ink2)}
+.absent{color:#A32D2D}
+.muted{color:var(--ink3)}
+.cp{margin-top:12px;font-size:12px;color:var(--ink2)}
+.cp span{display:inline-block;background:var(--bg2);border:.5px solid var(--line);
+border-radius:5px;padding:2px 8px;margin:3px 6px 0 0}
+footer{padding:14px 28px 28px;color:var(--ink3);font-size:11px;max-width:1180px;
+margin:0 auto}
+.legend span{display:inline-block;margin-right:12px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;
+margin-right:4px;vertical-align:middle}
+h2{font-size:13px;font-weight:500;margin:16px 0 6px;color:var(--ink2)}
+</style></head><body><header><h1>SW2024 装配工作台</h1><div class="sub">只读看板 · 生成于 2026-11-02 18:33:36 · 接口表 contracts/subsystem_contract.yaml</div><div class="chips"><span class="chip">运行目录 1 个</span><span class="chip">缺证 4</span><span class="chip">红 2</span></div></header><main><section class="job"><div class="jobhead"><span class="jid">asm-sw2024-sample-001</span><span class="verdict v-fail">FAILED</span><span class="chip">绿 0 · 红 2 · 缺证 4 · 弃权 0</span><div class="path"><插件资源目录>\assets\sample_job</div></div><div class="lamps"><div class="lamp s-red"><div class="lname">身份</div><div class="lstate">红</div><div class="ldet">FAILED</div></div><div class="lamp s-missing"><div class="lname">mesh</div><div class="lstate">缺证</div><div class="ldet">mesh_assertions.json 未落盘（validate_mesh.py 未产出）</div></div><div class="lamp s-red"><div class="lname">干涉</div><div class="lstate">红</div><div class="ldet">FAILED</div></div><div class="lamp s-missing"><div class="lname">构型</div><div class="lstate">缺证</div><div class="ldet">mate_geometry.json 未落盘（verify_mate_geometry.py 未产出）</div></div><div class="lamp s-notreq"><div class="lname">能动</div><div class="lstate">未声明</div><div class="ldet">合同未声明此门禁</div></div><div class="lamp s-missing"><div class="lname">结构</div><div class="lstate">缺证</div><div class="ldet">structure.json 未落盘（verify_structure.py 未产出）</div></div><div class="lamp s-missing"><div class="lname">目视</div><div class="lstate">缺证</div><div class="ldet">visual_verdict.json 未落盘（verify_visual.py 未产出）</div></div></div><div class="vis bad"><b>目视</b> 未签认 —— 没有任何人看过这张图，其余绿灯不构成验收</div><div class="fixes"><b>下一步</b><div>身份门禁：<code>退回 CP-4 之前（插入前） · 重跑 build_assembly.py → export_stl.py → probe_interference.py → 判官团 · 需要 SW：是</code></div><div>网格断言：<code>退回 CP-5 的导出段 · 重跑 export_stl.py → validate_mesh.py（证据坏了，装配体未必坏） · 需要 SW：是</code></div><div>干涉检查：<code>退回 最后一个无干涉断点（通常 CP-4 之前 · 配合段） · 重跑 改配合 → build_assembly.py → 步骤 3.5 全部重造 · 需要 SW：是</code></div><div>配合构型：<code>退回 配合段之前 · 重跑 改配合坐标 → verify_mate_geometry.py · 需要 SW：否</code></div><div>结构取证：<code>退回 CP-1 之前（回步骤 0.5 取证 / 改几何） · 重跑 verify_structure.py · 需要 SW：否</code></div><div>目视验收：<code>退回 CP-5 的导出段 · 重跑 render_preview.py · 需要 SW：否</code></div></div><h2>证据总线</h2><table><tr><th>构件</th><th>归属</th><th>生产者</th><th>状态</th><th>落盘</th><th>时间</th></tr><tr><td class="mono">cad_job.yaml</td><td>S1</td><td class="mono">validate_contract.py</td><td><span class="muted">—</span></td><td>是</td><td class="muted">10-27 00:34</td></tr><tr><td class="mono">contract_fingerprint.json</td><td>S3</td><td class="mono">validate_contract.py</td><td><span class="muted">—</span></td><td>是</td><td class="muted">11-02 18:31</td></tr><tr><td class="mono"><span class="absent">vba_recipe.json（缺）</span></td><td>S3</td><td class="mono">generate_recipe.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">assembly.SLDASM（缺）</span></td><td>S4</td><td class="mono">build_assembly.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">vba_exec.log（缺）</span></td><td>S4</td><td class="mono">build_assembly.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">native_build.json（缺）</span></td><td>S4</td><td class="mono">build_assembly.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">assembly.stl（缺）</span></td><td>S5</td><td class="mono">export_stl.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">mass_properties.json（缺）</span></td><td>S5</td><td class="mono">export_stl.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">interference.log（缺）</span></td><td>S5</td><td class="mono">probe_interference.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">interference_probe.json（缺）</span></td><td>S5</td><td class="mono">probe_interference.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">visual.json（缺）</span></td><td>S5</td><td class="mono">render_preview.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">visual_review.json（缺）</span></td><td>S5</td><td class="mono">visual_signoff.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">visual_verdict.json（缺）</span></td><td>S6</td><td class="mono">verify_visual.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">preview.png（缺）</span></td><td>S5</td><td class="mono">render_preview.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono">review/assembly_tree.json</td><td>S6</td><td class="mono">validate_assembly_tree.py</td><td>FAILED</td><td>是</td><td class="muted">11-02 18:31</td></tr><tr><td class="mono"><span class="absent">mesh_assertions.json（缺）</span></td><td>S6</td><td class="mono">validate_mesh.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono">review/interference.json</td><td>S6</td><td class="mono">validate_interference.py</td><td>FAILED</td><td>是</td><td class="muted">11-02 18:31</td></tr><tr><td class="mono"><span class="absent">mate_geometry.json（缺）</span></td><td>S6</td><td class="mono">verify_mate_geometry.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">dof_probe.json（缺）</span></td><td>S6</td><td class="mono">check_dof.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">structure.json（缺）</span></td><td>S6</td><td class="mono">verify_structure.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">review_report.json（缺）</span></td><td>S7</td><td class="mono">assemble_report.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr><tr><td class="mono"><span class="absent">checkpoint.json（缺）</span></td><td>S7</td><td class="mono">assemble_report.py</td><td><span class="muted">—</span></td><td><span class="absent">否</span></td><td class="muted"></td></tr></table><div class="cp"><b>断点</b> · last_status=—<span class="muted">尚无断点记录（需要跑过总判）</span></div></section></main><footer><div>干涉检测器对照：ALIVE（重叠工况报 1、分离工况报 0）—— 检测器在真实响应，零干涉的绿才有意义。</div><div>接口表自检：文件名与 logio 常量一致、requires 路径均在 SCHEMA 内、可疑签名声明与实现一一对应。</div><div class="legend" style="margin-top:10px"><span><span class="dot" style="background:#0F6E56"></span>绿</span><span><span class="dot" style="background:#534AB7"></span>弃权</span><span><span class="dot" style="background:#854F0B"></span>缺证</span><span><span class="dot" style="background:#A32D2D"></span>红</span><span><span class="dot" style="background:#993556"></span>绿而不成立</span><span><span class="dot" style="background:#B4B2A9"></span>未声明</span></div><div style="margin-top:8px">本页只汇总既有门禁自己落盘的状态，不产生任何新判定；绿而不成立（UNSOUND）是工作台新增的第五种灯态，含义是「报告说通过，但支撑它的证据不在」。</div></footer></body></html>

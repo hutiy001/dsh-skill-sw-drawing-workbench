@@ -1,0 +1,17 @@
+{
+  "verdict": "ALIVE",
+  "reason": "重叠工况 count=1、分离工况 count=0，检测器在这一次真实响应",
+  "part": "E:/专利/配件/SOLIDWORKS三维配件/罗茨风机/三维图/配件图/eje2 soplador.sldprt",
+  "offset_mm": 1000.0,
+  "cases": {
+    "overlap": {
+      "offset_mm": 0,
+      "count": 1
+    },
+    "separate": {
+      "offset_mm": 1000.0,
+      "count": 0
+    }
+  },
+  "probe": "probe_interference.detect"
+}

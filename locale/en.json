@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SW Drawing Workbench skill",
+    "description": "Turns natural-language design proposals into SolidWorks 2024 assemblies: design contract, Feature Graph IR and build recipe, native IAssemblyDoc automation via comtypes early binding (no VBA macro), then identity gate, trimesh external assertions, native interference check, mate geometry check, motion/DOF verification, structural evidence, scatter check and visual sign-off, delivering an editable STEP assembly named after the product. Five-tier shape sourcing: SW Toolbox (T-1) > local model library (T0) > online library (T1) > web shape (T2) > prototype forging (T3). The skill body is re-read from assets/ on every load, so editing SKILL.md takes effect immediately.",
+    "detail": "docs/DETAIL.md"
+  }
+}

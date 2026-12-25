@@ -1,0 +1,353 @@
+# ============================================================================
+# four-bar-001 —— 平面四连杆机构（曲柄摇杆）真机装配
+#
+# 机构学（Grashof 曲柄摇杆，L_min + L_max = 40 + 120 = 160 <= 100 + 90 = 190）：
+#   机架 L1 = 120mm（固定杆/机架，A-D，作装配体固定基准）
+#   曲柄 L2 = 40mm （最短杆，整周回转）
+#   连杆 L3 = 100mm（浮动杆）
+#   摇杆 L4 = 90mm （摆动杆）
+#   输入角 θ2 = 60°（曲柄相对机架），关节 A/B/C/D 均为 φ8 销铰接
+#
+# 运动学闭链解（精确，|BC|、|DC| 残差 < 1e-4 mm）：
+#   A(0, 0)  B(20, 34.641)  C(104.192, 88.601)  D(120, 0)   [mm, XY 平面]
+#
+# 层高（真机实测几何，v1.6.11 按 C:/cad/source 模型核实；历史文件头写的
+#   "机架 0..8"等是加装底板前的旧层高，已作废）：
+#   机架杆 z 12..20 | 曲柄/摇杆 z 20..28 | 连杆 z 28..36（安装底板在 z 0..12，
+#   本合同以机架杆为基座，不含底板）。销轴 z：A/D 12..36，B/C 20..44。
+#   孔径实测 φ8.5（r4.25），销轴实测 φ8（r4.0），单边 0.25 间隙。
+#
+# 配合口径（v1.6.11 修订）：本机构早期是**纯定位装配**（不写 mates），
+#   v1.4.8 起多组件装配体零配合一律判失败（纯定位 = 所有非固定件自由浮动，
+#   几何对、约束零），且 CYL:<r>@x,y,z 几何寻址已取代"按实体名猜"的老路
+#   —— 铰接副现在用 12 条配合表达：每个销轴与其相邻两杆的孔各一条同心
+#   （约束 XY），再与一层杆件底面一条平面重合（约束轴向，消铰接副窜动）。
+#   寻址点坐标 = 闭链解关节位置 + 实测层高（装配位姿下的世界坐标）。
+# ============================================================================
+
+job:
+  id: "four-bar-001"
+  type: assembly
+  name: "四连杆机构"
+  deliverable:
+    formats: [step, sldasm]
+  source_policy: copy_on_write
+
+source:
+  base_dir: "C:/cad/source/"
+  files:
+    - path: "机架杆.SLDPRT"
+      role: base
+    - path: "曲柄.SLDPRT"
+      role: component
+    - path: "连杆.SLDPRT"
+      role: component
+    - path: "摇杆.SLDPRT"
+      role: component
+    - path: "销轴_A.SLDPRT"
+      role: component
+    - path: "销轴_B.SLDPRT"
+      role: component
+    - path: "销轴_C.SLDPRT"
+      role: component
+    - path: "销轴_D.SLDPRT"
+      role: component
+
+parameters:
+  frame_length:
+    value: 120.0
+    unit: mm
+    provenance: design_brief
+  crank_length:
+    value: 40.0
+    unit: mm
+    provenance: design_brief
+  coupler_length:
+    value: 100.0
+    unit: mm
+    provenance: design_brief
+  rocker_length:
+    value: 90.0
+    unit: mm
+    provenance: design_brief
+  crank_angle:
+    value: 60.0
+    unit: deg
+    provenance: design_brief
+  pin_diameter:
+    value: 8.0
+    unit: mm
+    provenance: design_brief
+  bore_diameter:
+    value: 8.5
+    unit: mm
+    provenance: design_brief
+  link_thickness:
+    value: 8.0
+    unit: mm
+    provenance: design_brief
+
+geometry:
+  hard_locks:
+    - name: "frame_hole_distance"
+      nominal: 120.0
+      tolerance: 0.05
+      unit: mm
+    - name: "crank_hole_distance"
+      nominal: 40.0
+      tolerance: 0.05
+      unit: mm
+    - name: "coupler_hole_distance"
+      nominal: 100.0
+      tolerance: 0.05
+      unit: mm
+    - name: "rocker_hole_distance"
+      nominal: 90.0
+      tolerance: 0.05
+      unit: mm
+    - name: "pin_bore_clearance"
+      nominal: 0.25
+      tolerance: 0.02
+      unit: mm
+  anchors:
+    # 每个组件的 placement 参考点 = 该件局部原点（杆件为杆中点底面、
+    # 销为轴底）在装配体坐标系下的位置（单位 mm）。
+    - name: "frame_origin"
+      component: "机架杆"
+      at: [60.0, 0.0, 0.0]
+    - name: "crank_origin"
+      component: "曲柄"
+      at: [10.0, 17.321, 8.0]
+    - name: "coupler_origin"
+      component: "连杆"
+      at: [62.096, 61.621, 16.0]
+    - name: "rocker_origin"
+      component: "摇杆"
+      at: [112.096, 44.300, 8.0]
+    - name: "pin_a_origin"
+      component: "销轴_A"
+      at: [0.0, 0.0, 0.0]
+    - name: "pin_b_origin"
+      component: "销轴_B"
+      at: [20.0, 34.641, 0.0]
+    - name: "pin_c_origin"
+      component: "销轴_C"
+      at: [104.192, 88.601, 0.0]
+    - name: "pin_d_origin"
+      component: "销轴_D"
+      at: [120.0, 0.0, 0.0]
+  coordinate_system: assembly_origin
+
+assembly:
+  base_component: "机架杆.SLDPRT"
+  components:
+    - name: "曲柄"
+      source: "曲柄.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸，v1.8.2 补夹具同步）：四连杆是任务书
+      # 给定杆长的教学夹具，不是真实零件，故用 derived + from 写明来源。
+      spec_source:
+        kind: derived
+        ref: "夹具杆长由任务书给定，非真实零件规格"
+        from: "job.parameters.crank_length"
+        dims: "40×20×8（L2 最短杆，两孔距 40）"
+    - name: "连杆"
+      source: "连杆.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸，v1.8.2 补夹具同步）：四连杆是任务书
+      # 给定杆长的教学夹具，不是真实零件，故用 derived + from 写明来源。
+      spec_source:
+        kind: derived
+        ref: "夹具杆长由任务书给定，非真实零件规格"
+        from: "job.parameters.coupler_length"
+        dims: "100×20×8（L3 浮动杆，两孔距 100）"
+    - name: "摇杆"
+      source: "摇杆.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸，v1.8.2 补夹具同步）：四连杆是任务书
+      # 给定杆长的教学夹具，不是真实零件，故用 derived + from 写明来源。
+      spec_source:
+        kind: derived
+        ref: "夹具杆长由任务书给定，非真实零件规格"
+        from: "job.parameters.rocker_length"
+        dims: "90×20×8（L4 摆动杆，两孔距 90）"
+    - name: "销轴_A"
+      source: "销轴_A.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸，v1.8.2 补夹具同步）：四连杆是任务书
+      # 给定杆长的教学夹具，不是真实零件，故用 derived + from 写明来源。
+      spec_source:
+        kind: derived
+        ref: "夹具杆长由任务书给定，非真实零件规格"
+        from: "job.parameters.pin_diameter"
+        dims: "φ8×32"
+    - name: "销轴_B"
+      source: "销轴_B.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸，v1.8.2 补夹具同步）：四连杆是任务书
+      # 给定杆长的教学夹具，不是真实零件，故用 derived + from 写明来源。
+      spec_source:
+        kind: derived
+        ref: "夹具杆长由任务书给定，非真实零件规格"
+        from: "job.parameters.pin_diameter"
+        dims: "φ8×32"
+    - name: "销轴_C"
+      source: "销轴_C.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸，v1.8.2 补夹具同步）：四连杆是任务书
+      # 给定杆长的教学夹具，不是真实零件，故用 derived + from 写明来源。
+      spec_source:
+        kind: derived
+        ref: "夹具杆长由任务书给定，非真实零件规格"
+        from: "job.parameters.pin_diameter"
+        dims: "φ8×32"
+    - name: "销轴_D"
+      source: "销轴_D.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸，v1.8.2 补夹具同步）：四连杆是任务书
+      # 给定杆长的教学夹具，不是真实零件，故用 derived + from 写明来源。
+      spec_source:
+        kind: derived
+        ref: "夹具杆长由任务书给定，非真实零件规格"
+        from: "job.parameters.pin_diameter"
+        dims: "φ8×32"
+  mates:
+    # 12 条配合 = 每销 2 同心（销↔相邻两杆孔，约束 XY）+ 1 平面重合（销↔一层杆底面，约束轴向）。
+    # 坐标全部为装配位姿下的世界坐标（v1.6.11 按实测几何写）：
+    #   关节 A(0,0)：机架孔 z=16 / 曲柄孔 z=24 / 销A 心 z=24
+    #   关节 B(20,34.641)：曲柄孔 z=24 / 连杆孔 z=32 / 销B 心 z=32
+    #   关节 C(104.192,88.601)：连杆孔 z=32 / 摇杆孔 z=24 / 销C 心 z=32
+    #   关节 D(120,0)：摇杆孔 z=24 / 机架孔 z=16 / 销D 心 z=24
+    - type: concentric
+      between: ["销轴_A", "机架杆"]
+      align: closest
+      entities:
+        - {component: "销轴_A", entity: "CYL:4.0@0,0,24", type: FACE}
+        - {component: "机架杆", entity: "CYL:4.25@0,0,16", type: FACE}
+    - type: concentric
+      between: ["销轴_A", "曲柄"]
+      align: closest
+      entities:
+        - {component: "销轴_A", entity: "CYL:4.0@0,0,24", type: FACE}
+        - {component: "曲柄", entity: "CYL:4.25@0,0,24", type: FACE}
+    - type: coincident
+      between: ["销轴_A", "机架杆"]
+      align: closest
+      entities:
+        - {component: "销轴_A", entity: "PLANEZ:12.0", type: FACE}
+        - {component: "机架杆", entity: "PLANEZ:12.0", type: FACE}
+    - type: concentric
+      between: ["销轴_B", "曲柄"]
+      align: closest
+      entities:
+        - {component: "销轴_B", entity: "CYL:4.0@20,34.641,32", type: FACE}
+        - {component: "曲柄", entity: "CYL:4.25@20,34.641,24", type: FACE}
+    - type: concentric
+      between: ["销轴_B", "连杆"]
+      align: closest
+      entities:
+        - {component: "销轴_B", entity: "CYL:4.0@20,34.641,32", type: FACE}
+        - {component: "连杆", entity: "CYL:4.25@20,34.641,32", type: FACE}
+    - type: coincident
+      between: ["销轴_B", "曲柄"]
+      align: closest
+      entities:
+        - {component: "销轴_B", entity: "PLANEZ:20.0", type: FACE}
+        - {component: "曲柄", entity: "PLANEZ:20.0", type: FACE}
+    - type: concentric
+      between: ["销轴_C", "连杆"]
+      align: closest
+      entities:
+        - {component: "销轴_C", entity: "CYL:4.0@104.192,88.601,32", type: FACE}
+        - {component: "连杆", entity: "CYL:4.25@104.192,88.601,32", type: FACE}
+    - type: concentric
+      between: ["销轴_C", "摇杆"]
+      align: closest
+      entities:
+        - {component: "销轴_C", entity: "CYL:4.0@104.192,88.601,32", type: FACE}
+        - {component: "摇杆", entity: "CYL:4.25@104.192,88.601,24", type: FACE}
+    - type: coincident
+      between: ["销轴_C", "摇杆"]
+      align: closest
+      entities:
+        - {component: "销轴_C", entity: "PLANEZ:20.0", type: FACE}
+        - {component: "摇杆", entity: "PLANEZ:20.0", type: FACE}
+    - type: concentric
+      between: ["销轴_D", "摇杆"]
+      align: closest
+      entities:
+        - {component: "销轴_D", entity: "CYL:4.0@120,0,24", type: FACE}
+        - {component: "摇杆", entity: "CYL:4.25@120,0,24", type: FACE}
+    - type: concentric
+      between: ["销轴_D", "机架杆"]
+      align: closest
+      entities:
+        - {component: "销轴_D", entity: "CYL:4.0@120,0,24", type: FACE}
+        - {component: "机架杆", entity: "CYL:4.25@120,0,16", type: FACE}
+    - type: coincident
+      between: ["销轴_D", "机架杆"]
+      align: closest
+      entities:
+        - {component: "销轴_D", entity: "PLANEZ:12.0", type: FACE}
+        - {component: "机架杆", entity: "PLANEZ:12.0", type: FACE}
+    # 连杆的轴向定位：与相邻杆的叠合面重合（紧凑堆叠，B/C 关节处面面接触）。
+    #   关节 B：曲柄 z 20..28 / 连杆 z 28..36 → 叠合面 z=28
+    #   关节 C：连杆 z 28..36 / 摇杆 z 20..28 → 叠合面 z=28
+    - type: coincident
+      between: ["曲柄", "连杆"]
+      align: closest
+      entities:
+        - {component: "曲柄", entity: "PLANEZ:28.0", type: FACE}
+        - {component: "连杆", entity: "PLANEZ:28.0", type: FACE}
+    - type: coincident
+      between: ["连杆", "摇杆"]
+      align: closest
+      entities:
+        - {component: "连杆", entity: "PLANEZ:28.0", type: FACE}
+        - {component: "摇杆", entity: "PLANEZ:28.0", type: FACE}
+
+acceptance:
+  rebuild:
+    max_errors: 0
+  interference:
+    max_volume_mm3: 0.0
+    treat_coincidence_as_interference: false
+  body_count:
+    expected: 8
+  stl_assertions:
+    watertight: true
+    volume_tolerance_pct: 2.0
+    bounding_box_tolerance_mm: 1.0
+  assembly_identity:
+    expected_components: 8
+    require_named: true
+    forbid_compound: true
+# v1.6.11 补录：v1.6.8 起 evidence 为合同强制段；同时本夹具按现行口径
+# 从"纯定位装配"改写为 12 条配合（见文件头配合口径）。
+evidence:
+  status: verified
+  subject: 平面四连杆机构（Grashof 曲柄摇杆，8 件：机架/三杆/四销）
+  sources:
+    - kind: user
+      ref: "机构学设计任务书：Grashof 曲柄摇杆，杆长 120/40/100/90，θ2=60°，φ8 销铰接；闭链解与实测层高见文件头注释"
+      retrieved: "2026-10-24"
+      note: 尺寸由任务书给定、几何由 C:/cad/source 实测核实（v1.6.11）
+  key_dimensions:
+    # 仅声明可精算的两个整体尺寸；Y 向含连杆端部凸台、无法从合同直接算出，
+    # 不列入即不核（verify_structure 只核声明了的维度）。
+    - {name: 含机架安装轨全宽, value: 138.4, unit: mm, tolerance: 1.0, check: bbox_x}
+    - {name: 总高, value: 44.0, unit: mm, tolerance: 1.0, check: bbox_z}
+  part_list:
+    - {name: 机架杆, feature: "L1=120 固定杆，A/D 两端 φ8.5 铰孔 + 底部安装轨", quantity: 1, transmits: true}
+    - {name: 曲柄, feature: "L2=40 最短杆（整周回转），两端 φ8.5 铰孔", quantity: 1, transmits: true}
+    - {name: 连杆, feature: "L3=100 浮动杆，两端 φ8.5 铰孔", quantity: 1, transmits: true}
+    - {name: 摇杆, feature: "L4=90 摆动杆，两端 φ8.5 铰孔", quantity: 1, transmits: true}
+    - {name: 销轴_A, feature: "φ8 销，贯穿机架+曲柄（关节 A）", quantity: 1, transmits: true}
+    - {name: 销轴_B, feature: "φ8 销，贯穿曲柄+连杆（关节 B）", quantity: 1, transmits: true}
+    - {name: 销轴_C, feature: "φ8 销，贯穿连杆+摇杆（关节 C）", quantity: 1, transmits: true}
+    - {name: 销轴_D, feature: "φ8 销，贯穿摇杆+机架（关节 D）", quantity: 1, transmits: true}
+  load_path:
+    - "曲柄（输入）→ 连杆 → 摇杆（输出）：力经 B/C 两销铰接闭链传递"
+    - "机架 ← 曲柄/摇杆：A/D 两销铰接，固定基座承受闭环力"
+  relative_motion:
+    - "曲柄整周回转，摇杆摆动，连杆作平面运动（四铰链闭链）"

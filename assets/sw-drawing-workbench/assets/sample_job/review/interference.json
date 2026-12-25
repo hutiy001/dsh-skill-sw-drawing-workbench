@@ -1,0 +1,16 @@
+{
+  "assembly": "C:\\Users\\Administrator\\.dsh\\skills\\sw-drawing-workbench\\x.SLDASM",
+  "log": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\sw2024-selftest-sk48hm8n\\logs_unk\\vba_exec.log",
+  "gate_max_volume_mm3": 0.0,
+  "treat_coincidence_as_interference": false,
+  "measured": {
+    "count": 2,
+    "max_volume_mm3": null,
+    "treat_coincidence": null,
+    "volume_source": null
+  },
+  "status": "FAILED",
+  "error_code": "INTERFERENCE_EXCEEDED",
+  "error_detail": "检出 2 处干涉，但 SW2024 未提供体积数据（INTERFERENCE_MAX_VOLUME_MM3=UNKNOWN），按门禁 0.0 判定失败",
+  "judged_at": "2026-11-02T22:38:29+08:00"
+}

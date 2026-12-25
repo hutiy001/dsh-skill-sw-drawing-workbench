@@ -1,0 +1,140 @@
+# ============================================================================
+# sample_job —— 最小可运行夹具（2 零件装配）
+#
+# 用途：
+#   1. 组件级单测的固定夹具（validate_contract / compile_ir / validate_mesh）
+#   2. 端到端管线测试的起点（需要真实 SW2024 环境）
+#
+# 离线跑法（没有 SolidWorks 时）：
+#   python scripts/validate_contract.py assets/sample_job/cad_job.yaml --skip-source-check
+#   python scripts/compile_ir.py assets/sample_job/cad_job.yaml \
+#          assets/sample_job/feature_graph.json --out /tmp/feature_graph.resolved.json
+#   python scripts/generate_recipe.py assets/sample_job/cad_job.yaml \
+#          /tmp/feature_graph.resolved.json --out-dir /tmp/run-sample
+#
+# 真机跑法：把 base_dir / standard_library 改成真实路径，再去掉 --skip-source-check。
+# ============================================================================
+
+job:
+  id: "asm-sw2024-sample-001"
+  type: assembly
+  name: "夹具-装配样例"
+  deliverable:
+    formats: [step, sldasm]
+  source_policy: copy_on_write
+
+source:
+  base_dir: "C:/cad/source/"
+  files:
+    - path: "housing.SLDPRT"
+      role: base
+    - path: "shaft.SLDPRT"
+      role: component
+  standard_library: "C:/cad/stdlib/"
+
+parameters:
+  shaft_diameter:
+    value: 25.0
+    unit: mm
+    provenance: "design_brief"
+  center_distance:
+    value: null
+    status: unknown
+    unit: mm
+
+geometry:
+  hard_locks:
+    - name: "shaft_bore_diameter"
+      nominal: 25.0
+      tolerance: 0.02
+      unit: mm
+  anchors:
+    - name: "main_bore_axis"
+      component: "housing"
+      at: [0.0, 0.0, 0.0]
+  coordinate_system: "assembly_origin"
+
+assembly:
+  base_component: "housing.SLDPRT"
+  components:
+    - name: "shaft"
+      source: "shaft.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸）：每个零件都要交代尺寸从哪来的。
+      # 本夹具的 φ25 由任务书参数给定，不是真实零件，故用 derived + from
+      # 写明"由哪个值推导"——写 design_brief 会被判死（等于自述没查过）。
+      spec_source:
+        kind: derived
+        ref: "夹具尺寸由 job.parameters.shaft_diameter 给定（φ25），非真实零件"
+        from: "job.parameters.shaft_diameter"
+        dims: "φ25"
+  mates:
+    - type: concentric
+      between: ["shaft", "housing"]
+      axis: "Z"
+      lock_rotation: false
+      entities:
+        - component: "shaft"
+          entity: "Axis1"
+          type: AXIS
+        - component: "housing"
+          entity: "Axis1"
+          type: AXIS
+
+acceptance:
+  rebuild:
+    max_errors: 0
+  interference:
+    max_volume_mm3: 0.0
+    treat_coincidence_as_interference: false
+  body_count:
+    # 两个互不接触的零件导出 STL 后是两个连通体；
+    # 若零件表面相切/相交，trimesh 可能合并成 1，按实际模型调整。
+    expected: 2
+  stl_assertions:
+    watertight: true
+    volume_tolerance_pct: 2.0
+    bounding_box_tolerance_mm: 0.5
+  assembly_identity:
+    expected_components: 2
+    require_named: true
+    forbid_compound: true
+# 注：v1.6.8 删除了 outputs / recovery 两段 —— check_wiring.py 查出它们是
+# **哑字段**（schema 放行但无任何脚本读取），等于承诺了能力却没实现。
+# 现在写它们会得到「未知字段」，而不是让人以为断点续跑真的生效。
+
+# ---------------------------------------------------------------------------
+# 结构取证（v1.6.8 起强制）—— 建模**前**完成，不是画完再补。
+# 即使是最小的两零件夹具也要写：取证闸拦的是「整类零件被抹掉」，
+# 而这类错误其余六道门禁一道都拦不住（详见 references/changelog.md v1.6.8）。
+# ---------------------------------------------------------------------------
+evidence:
+  status: verified
+  subject: 壳体 + 轴（最小两零件装配夹具）
+  sources:
+    - kind: user
+      ref: 设计任务书：轴径 25mm，由壳体内孔支承
+      retrieved: "sample"
+      note: 夹具用途，结构由任务书直接给定
+  key_dimensions:
+    - {name: 轴径, value: 25.0, unit: mm}
+  part_list:
+    - name: 壳体
+      feature: 内孔 φ25，作为基座
+      match: housing
+      quantity: 1
+      transmits: true
+    - name: 轴
+      feature: 外圆 φ25，与壳体内孔同轴
+      match: shaft
+      quantity: 1
+      transmits: true
+  load_path:
+    - "轴 ← 壳体内孔：同轴配合，径向由孔壁约束"
+  relative_motion:
+    - "轴可绕 Z 相对壳体转动（concentric 且未锁转）"
+  # 轴径 25 是**轴的圆柱特征直径**，不是任何零件的包围盒尺寸，STL 包围盒比不出来。
+  # 如实关闭尺寸兑现，并指明替代闸：配合构型门禁会实测壳体内孔与轴外圆的
+  # CYL 半径是否等于合同声明的 25（见 verify_mate_geometry.py）。
+  dim_check: disabled
+  dim_check_reason: "轴径为圆柱特征直径，装配体包围盒不可比；由配合构型门禁（verify_mate_geometry：CYL 半径 + 孔心坐标对账）替代约束"

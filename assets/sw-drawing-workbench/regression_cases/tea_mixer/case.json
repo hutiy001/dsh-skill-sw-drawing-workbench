@@ -1,0 +1,16 @@
+{
+  "schema": "sw-regression-case/1",
+  "name": "茶汤在线自动混合装置",
+  "level": "L1",
+  "purpose": "v1.20.1 W2四段规划落地版：22对接口/34条mates计划/3轴骨架；mates=29(19c+9coin+1d)",
+  "fingerprint": {
+    "inputs/cad_job.yaml": "a5db5ab980625805",
+    "inputs/feature_graph.json": "dca6f0426855fc19",
+    "inputs/vba_recipe.json": "ee991852b1c195b7"
+  },
+  "expect": {
+    "components": 21,
+    "mates": 29,
+    "function_checks": 4
+  }
+}

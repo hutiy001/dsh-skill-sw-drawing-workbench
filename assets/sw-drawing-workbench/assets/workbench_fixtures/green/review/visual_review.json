@@ -1,0 +1,18 @@
+{
+  "status": "SIGNED",
+  "verdict": "pass",
+  "reviewer": "human:fixture",
+  "method": "human_eye",
+  "signed_at": "2026-10-26T21:00:00+08:00",
+  "run_id": "green",
+  "image": "review/preview.png",
+  "image_sha256": "13f0a56713308c9dd7eb87bd6cebd0273e84224c8b6cfc8067811967e34d258d",
+  "image_bytes": 69,
+  "image_mtime": 1793021705,
+  "findings": [
+    "合成夹具：两件均已就位、无悬空件",
+    "视图非纯白，轮廓可辨"
+  ],
+  "problem": "",
+  "tool": "workbench_scan.py/fixture"
+}

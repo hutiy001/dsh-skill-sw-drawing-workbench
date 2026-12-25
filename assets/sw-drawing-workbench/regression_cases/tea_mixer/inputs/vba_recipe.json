@@ -1,0 +1,819 @@
+{
+  "job_id": "tea_mixer",
+  "output_path": "C:\\cad\\run\\tea_mixer\\assembly.SLDASM",
+  "base": {
+    "path": "C:\\cad\\source\\tea_mixer\\精混腔壳体.SLDPRT",
+    "origin": [
+      -1300.0,
+      0.0,
+      0.0
+    ],
+    "rotation": [
+      0.0,
+      90.0,
+      0.0
+    ],
+    "origin_ref": "literal_anchor",
+    "config": ""
+  },
+  "components": [
+    {
+      "name": "精混腔入口端盖",
+      "path": "C:\\cad\\source\\tea_mixer\\精混腔入口端盖.SLDPRT",
+      "origin": [
+        -1340.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "mixer_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "下游抽芯端盖_混合腔",
+      "path": "C:\\cad\\source\\tea_mixer\\下游抽芯端盖_混合腔.SLDPRT",
+      "origin": [
+        2600.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "mixer_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "功能梯度螺旋芯",
+      "path": "C:\\cad\\source\\tea_mixer\\功能梯度螺旋芯.SLDPRT",
+      "origin": [
+        -1147.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "literal_anchor",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "可伸缩喷淋球_1",
+      "path": "C:\\cad\\source\\tea_mixer\\可伸缩喷淋球.SLDPRT",
+      "origin": [
+        -100.0,
+        0.0,
+        -183.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_ref": "mixer_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "可伸缩喷淋球_2",
+      "path": "C:\\cad\\source\\tea_mixer\\可伸缩喷淋球.SLDPRT",
+      "origin": [
+        1100.0,
+        0.0,
+        -183.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_ref": "mixer_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "排净隔膜阀",
+      "path": "C:\\cad\\source\\tea_mixer\\排净隔膜阀.SLDPRT",
+      "origin": [
+        2650.0,
+        0.0,
+        -72.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "mixer_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "输送管",
+      "path": "C:\\cad\\source\\tea_mixer\\输送管.SLDPRT",
+      "origin": [
+        -3018.0,
+        0.0,
+        350.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "可抽芯变螺距螺旋芯",
+      "path": "C:\\cad\\source\\tea_mixer\\可抽芯变螺距螺旋芯.SLDPRT",
+      "origin": [
+        -3003.0,
+        0.0,
+        350.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "上游驱动端盖",
+      "path": "C:\\cad\\source\\tea_mixer\\上游驱动端盖.SLDPRT",
+      "origin": [
+        -3050.0,
+        0.0,
+        350.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "下游抽芯端盖",
+      "path": "C:\\cad\\source\\tea_mixer\\下游抽芯端盖.SLDPRT",
+      "origin": [
+        -2116.0,
+        0.0,
+        350.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "上方垂直DN80进料接管",
+      "path": "C:\\cad\\source\\tea_mixer\\上方垂直DN80进料接管.SLDPRT",
+      "origin": [
+        -2818.0,
+        0.0,
+        518.5
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "可拆出料缩径组件",
+      "path": "C:\\cad\\source\\tea_mixer\\可拆出料缩径组件.SLDPRT",
+      "origin": [
+        -2086.0,
+        0.0,
+        350.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "R240大半径弯头",
+      "path": "C:\\cad\\source\\tea_mixer\\R240大半径弯头.SLDPRT",
+      "origin": [
+        -1600.0,
+        0.0,
+        372.0
+      ],
+      "rotation": [
+        270.0,
+        0.0,
+        180.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "DN40垂直段",
+      "path": "C:\\cad\\source\\tea_mixer\\DN40垂直段.SLDPRT",
+      "origin": [
+        -1600.0,
+        0.0,
+        41.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_ref": "throat_center",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "DN40到DN16锥段",
+      "path": "C:\\cad\\source\\tea_mixer\\DN40到DN16锥段.SLDPRT",
+      "origin": [
+        -1600.0,
+        0.0,
+        11.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_ref": "throat_center",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "文丘里管",
+      "path": "C:\\cad\\source\\tea_mixer\\文丘里管.SLDPRT",
+      "origin": [
+        -1660.0,
+        0.0,
+        -16.0
+      ],
+      "rotation": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "origin_ref": "throat_center",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "解碎转子",
+      "path": "C:\\cad\\source\\tea_mixer\\解碎转子.SLDPRT",
+      "origin": [
+        -3270.0,
+        0.0,
+        848.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "氮气吹扫环",
+      "path": "C:\\cad\\source\\tea_mixer\\氮气吹扫环.SLDPRT",
+      "origin": [
+        -3270.0,
+        0.0,
+        998.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "粉仓出口过渡段",
+      "path": "C:\\cad\\source\\tea_mixer\\粉仓出口过渡段.SLDPRT",
+      "origin": [
+        -2818.0,
+        0.0,
+        591.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_ref": "convey_axis",
+      "config": "",
+      "quantity": 1
+    },
+    {
+      "name": "DN50连接组件",
+      "path": "C:\\cad\\source\\tea_mixer\\DN50连接组件.SLDPRT",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "origin_ref": "literal_anchor",
+      "config": "",
+      "quantity": 1
+    }
+  ],
+  "mates": [
+    {
+      "type": "concentric",
+      "component_a": "输送管",
+      "component_b": "上游驱动端盖",
+      "axis": "X",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "输送管",
+          "entity": "CYLX:75.00@-2524.5,0.0,350.0",
+          "type": "FACE"
+        },
+        {
+          "component": "上游驱动端盖",
+          "entity": "CYLX:78.00@-2979.5,0.0,350.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_输送管_上游驱动端盖"
+    },
+    {
+      "type": "concentric",
+      "component_a": "输送管",
+      "component_b": "下游抽芯端盖",
+      "axis": "X",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "输送管",
+          "entity": "CYLX:75.00@-2524.5,0.0,350.0",
+          "type": "FACE"
+        },
+        {
+          "component": "下游抽芯端盖",
+          "entity": "CYLX:78.00@-2051.5,0.0,350.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_输送管_下游抽芯端盖"
+    },
+    {
+      "type": "concentric",
+      "component_a": "输送管",
+      "component_b": "可抽芯变螺距螺旋芯",
+      "axis": "X",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "输送管",
+          "entity": "CYLX:75.00@-2524.5,0.0,350.0",
+          "type": "FACE"
+        },
+        {
+          "component": "可抽芯变螺距螺旋芯",
+          "entity": "CYLX:30.00@-2520.0,-0.1,350.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_输送管_可抽芯变螺距螺旋芯"
+    },
+    {
+      "type": "concentric",
+      "component_a": "下游抽芯端盖",
+      "component_b": "可拆出料缩径组件",
+      "axis": "X",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "下游抽芯端盖",
+          "entity": "CYLX:78.00@-2051.5,0.0,350.0",
+          "type": "FACE"
+        },
+        {
+          "component": "可拆出料缩径组件",
+          "entity": "CYLX:91.50@-1828.7,0.0,350.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_下游抽芯端盖_可拆出料缩径组件"
+    },
+    {
+      "type": "concentric",
+      "component_a": "可拆出料缩径组件",
+      "component_b": "R240大半径弯头",
+      "axis": null,
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "可拆出料缩径组件",
+          "entity": "CYLX:25.25@-2040.3,0.0,350.0",
+          "type": "FACE"
+        },
+        {
+          "component": "R240大半径弯头",
+          "entity": "CYLX:25.25@-1850.9,-0.0,350.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_可拆出料缩径组件_R240大半径弯头"
+    },
+    {
+      "type": "concentric",
+      "component_a": "R240大半径弯头",
+      "component_b": "DN40垂直段",
+      "axis": "Z",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "R240大半径弯头",
+          "entity": "CYLZ:25.25@-1600.0,-0.0,99.1",
+          "type": "FACE"
+        },
+        {
+          "component": "DN40垂直段",
+          "entity": "CYLZ:25.25@-1600.0,-0.0,99.4",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_R240大半径弯头_DN40垂直段"
+    },
+    {
+      "type": "concentric",
+      "component_a": "DN40垂直段",
+      "component_b": "DN40到DN16锥段",
+      "axis": "Z",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "DN40垂直段",
+          "entity": "CYLZ:19.00@-1600.0,-0.0,76.0",
+          "type": "FACE"
+        },
+        {
+          "component": "DN40到DN16锥段",
+          "entity": "CYLZ:17.00@-1600.0,0.0,17.2",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_DN40垂直段_DN40到DN16锥段"
+    },
+    {
+      "type": "concentric",
+      "component_a": "DN40到DN16锥段",
+      "component_b": "文丘里管",
+      "axis": null,
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "DN40到DN16锥段",
+          "entity": "CYLZ:17.00@-1600.0,0.0,17.2",
+          "type": "FACE"
+        },
+        {
+          "component": "文丘里管",
+          "entity": "CYLX:11.00@-1622.7,0.0,-16.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_DN40到DN16锥段_文丘里管"
+    },
+    {
+      "type": "concentric",
+      "component_a": "精混腔壳体",
+      "component_b": "精混腔入口端盖",
+      "axis": "X",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "精混腔壳体",
+          "entity": "CYLX:100.00@950.0,0.0,0.0",
+          "type": "FACE"
+        },
+        {
+          "component": "精混腔入口端盖",
+          "entity": "CYLX:105.00@-1036.0,0.0,-0.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_精混腔壳体_精混腔入口端盖"
+    },
+    {
+      "type": "concentric",
+      "component_a": "精混腔壳体",
+      "component_b": "下游抽芯端盖_混合腔",
+      "axis": "X",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "精混腔壳体",
+          "entity": "CYLX:100.00@950.0,0.0,0.0",
+          "type": "FACE"
+        },
+        {
+          "component": "下游抽芯端盖_混合腔",
+          "entity": "CYLX:105.00@2902.0,0.0,0.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_精混腔壳体_下游抽芯端盖_混合腔"
+    },
+    {
+      "type": "concentric",
+      "component_a": "精混腔壳体",
+      "component_b": "功能梯度螺旋芯",
+      "axis": "X",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "精混腔壳体",
+          "entity": "CYLX:100.00@950.0,0.0,0.0",
+          "type": "FACE"
+        },
+        {
+          "component": "功能梯度螺旋芯",
+          "entity": "CYLX:25.00@950.0,-0.0,0.1",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_精混腔壳体_功能梯度螺旋芯"
+    },
+    {
+      "type": "concentric",
+      "component_a": "精混腔壳体",
+      "component_b": "排净隔膜阀",
+      "axis": "X",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "精混腔壳体",
+          "entity": "CYLX:20.00@2825.0,0.0,-72.0",
+          "type": "FACE"
+        },
+        {
+          "component": "排净隔膜阀",
+          "entity": "CYLZ:25.25@2600.0,0.0,-140.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_精混腔壳体_排净隔膜阀"
+    },
+    {
+      "type": "concentric",
+      "component_a": "解碎转子",
+      "component_b": "氮气吹扫环",
+      "axis": null,
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "解碎转子",
+          "entity": "CYLZ:20.00@-3270.0,0.0,952.9",
+          "type": "FACE"
+        },
+        {
+          "component": "氮气吹扫环",
+          "entity": "CYLZ:42.50@-3227.6,0.0,1018.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_解碎转子_氮气吹扫环"
+    },
+    {
+      "type": "concentric",
+      "component_a": "DN50连接组件",
+      "component_b": "文丘里管",
+      "axis": null,
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "DN50连接组件",
+          "entity": "CYLX:25.00@-700.0,-13.6,-100.0",
+          "type": "FACE"
+        },
+        {
+          "component": "文丘里管",
+          "entity": "CYLX:25.00@-1492.1,0.0,-16.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_DN50连接组件_文丘里管"
+    },
+    {
+      "type": "concentric",
+      "component_a": "精混腔壳体",
+      "component_b": "可伸缩喷淋球_1",
+      "axis": "Z",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "精混腔壳体",
+          "entity": "CYLZ:12.50@-100.0,0.0,-101.0",
+          "type": "FACE"
+        },
+        {
+          "component": "可伸缩喷淋球_1",
+          "entity": "CYLZ:12.50@-100.0,0.0,-136.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_精混腔壳体_可伸缩喷淋球_1"
+    },
+    {
+      "type": "concentric",
+      "component_a": "精混腔壳体",
+      "component_b": "可伸缩喷淋球_2",
+      "axis": "Z",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "精混腔壳体",
+          "entity": "CYLZ:12.50@1100.0,0.0,-101.0",
+          "type": "FACE"
+        },
+        {
+          "component": "可伸缩喷淋球_2",
+          "entity": "CYLZ:12.50@1100.0,0.0,-136.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_精混腔壳体_可伸缩喷淋球_2"
+    },
+    {
+      "type": "concentric",
+      "component_a": "粉仓出口过渡段",
+      "component_b": "上方垂直DN80进料接管",
+      "axis": "Z",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "粉仓出口过渡段",
+          "entity": "CYLZ:60.00@-2770.0,0.0,597.0",
+          "type": "FACE"
+        },
+        {
+          "component": "上方垂直DN80进料接管",
+          "entity": "CYLZ:42.50@-2770.0,0.0,548.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_粉仓出口过渡段_上方垂直DN80进料接管"
+    },
+    {
+      "type": "distance",
+      "component_a": "输送管",
+      "component_b": "上方垂直DN80进料接管",
+      "axis": null,
+      "lock_rotation": false,
+      "align": "closest",
+      "value": 0.5,
+      "entities": [
+        {
+          "component": "输送管",
+          "entity": "PLANEZ:441.5",
+          "type": "PLANE"
+        },
+        {
+          "component": "上方垂直DN80进料接管",
+          "entity": "PLANEZ:506.0",
+          "type": "PLANE"
+        }
+      ],
+      "label": "distance_输送管_上方垂直DN80进料接管"
+    },
+    {
+      "type": "concentric",
+      "component_a": "精混腔壳体",
+      "component_b": "可伸缩喷淋球_1",
+      "axis": "Z",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "精混腔壳体",
+          "entity": "CYLZ:12.50@-100.0,0.0,-101.0",
+          "type": "FACE"
+        },
+        {
+          "component": "可伸缩喷淋球_1",
+          "entity": "CYLZ:12.50@-100.0,0.0,-136.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_精混腔壳体_可伸缩喷淋球_1"
+    },
+    {
+      "type": "concentric",
+      "component_a": "精混腔壳体",
+      "component_b": "可伸缩喷淋球_2",
+      "axis": "Z",
+      "lock_rotation": false,
+      "align": "closest",
+      "value": null,
+      "entities": [
+        {
+          "component": "精混腔壳体",
+          "entity": "CYLZ:12.50@1100.0,0.0,-101.0",
+          "type": "FACE"
+        },
+        {
+          "component": "可伸缩喷淋球_2",
+          "entity": "CYLZ:12.50@1100.0,0.0,-136.0",
+          "type": "FACE"
+        }
+      ],
+      "label": "concentric_精混腔壳体_可伸缩喷淋球_2"
+    }
+  ],
+  "interference": {
+    "treat_coincidence": false,
+    "scope": "all_components",
+    "max_volume_mm3": 2000.0
+  },
+  "policy": {
+    "on_mate_failure": "fail",
+    "source_policy": "copy_on_write"
+  },
+  "freeze_during_mates": true,
+  "export": {
+    "stl_path": "C:\\cad\\run\\tea_mixer\\export\\assembly.stl"
+  },
+  "outputs": {
+    "log_path": "C:\\cad\\run\\tea_mixer\\logs\\vba_exec.log"
+  }
+}

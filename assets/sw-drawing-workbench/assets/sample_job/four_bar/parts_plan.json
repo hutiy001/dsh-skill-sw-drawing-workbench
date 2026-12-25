@@ -1,0 +1,10 @@
+[
+  {"name": "机架杆", "type": "link_bar", "params": {"length": 120.0, "bore": 8.5, "width": 20.0, "thickness": 8.0}},
+  {"name": "曲柄", "type": "link_bar", "params": {"length": 40.0, "bore": 8.5, "width": 18.0, "thickness": 8.0}},
+  {"name": "连杆", "type": "link_bar", "params": {"length": 100.0, "bore": 8.5, "width": 18.0, "thickness": 8.0}},
+  {"name": "摇杆", "type": "link_bar", "params": {"length": 90.0, "bore": 8.5, "width": 18.0, "thickness": 8.0}},
+  {"name": "销轴_A", "type": "parallel_pin", "params": {"d": 8.0, "L": 24.0}},
+  {"name": "销轴_B", "type": "parallel_pin", "params": {"d": 8.0, "L": 24.0}},
+  {"name": "销轴_C", "type": "parallel_pin", "params": {"d": 8.0, "L": 24.0}},
+  {"name": "销轴_D", "type": "parallel_pin", "params": {"d": 8.0, "L": 24.0}}
+]

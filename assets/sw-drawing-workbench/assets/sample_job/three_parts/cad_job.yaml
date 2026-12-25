@@ -1,0 +1,201 @@
+# ============================================================================
+# asm-three-parts-001 —— 三零件装配夹具（真机验证 sw2024-assembly-automation）
+#
+# 零件（C:/cad/source/，全部为 SW2024 原生 .SLDPRT，中文名）：
+#   底座板.SLDPRT  base   120x90x12，中心 phi30.4 通孔
+#   立柱.SLDPRT            phi24x50 + 下端 phi30x6 定位凸台
+#   法兰盖.SLDPRT          phi44x8，中心 phi24.4 通孔
+#
+# 配合全部用 CYL:<半径> 几何搜索，不用猜实体名：
+#   立柱凸台 r15.0 ↔ 底座孔 r15.2（单边 0.2 间隙）
+#   法兰盖内孔 r12.2 ↔ 立柱柱身 r12.0
+#
+# 位姿：底座 Z 0~12；立柱 Z 12~68；法兰盖 Z 68~76
+# ============================================================================
+
+job:
+  id: "asm-three-parts-001"
+  type: assembly
+  name: "三零件夹具"
+  deliverable:
+    formats: [step, sldasm]
+  source_policy: copy_on_write
+
+source:
+  base_dir: "C:/cad/source/"
+  files:
+    - path: "底座板.SLDPRT"
+      role: base
+    - path: "立柱.SLDPRT"
+      role: component
+    - path: "法兰盖.SLDPRT"
+      role: component
+
+parameters:
+  column_diameter:
+    value: 24.0
+    unit: mm
+    provenance: design_brief
+  column_height:
+    value: 50.0
+    unit: mm
+    provenance: design_brief
+  base_thickness:
+    value: 12.0
+    unit: mm
+    provenance: design_brief
+  fit_clearance:
+    value: 0.2
+    unit: mm
+    provenance: design_brief
+
+geometry:
+  hard_locks:
+    - name: "column_boss_diameter"
+      nominal: 30.0
+      tolerance: 0.05
+      unit: mm
+    - name: "base_bore_diameter"
+      nominal: 30.4
+      tolerance: 0.05
+      unit: mm
+    - name: "cap_bore_diameter"
+      nominal: 24.4
+      tolerance: 0.05
+      unit: mm
+  anchors:
+    - name: "seat"
+      component: "底座板"
+      at: [0.0, 0.0, 12.0]
+    - name: "cap_seat"
+      component: "立柱"
+      at: [0.0, 0.0, 68.0]
+  coordinate_system: assembly_origin
+
+assembly:
+  base_component: "底座板.SLDPRT"
+  components:
+    - name: "立柱"
+      source: "立柱.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸，v1.8.2 补夹具同步）：三零件夹具尺寸由
+      # 任务书参数给定，用 derived + from 写明推导来源。
+      spec_source:
+        kind: derived
+        ref: "夹具尺寸由任务书参数给定，非真实零件规格"
+        from: "job.parameters.column_diameter + column_height"
+        dims: "φ24×50（含 φ30 凸台 h6）"
+    - name: "法兰盖"
+      source: "法兰盖.SLDPRT"
+      quantity: 1
+      # spec_source（v1.8.0 硬闸，v1.8.2 补夹具同步）：三零件夹具尺寸由
+      # 任务书参数给定，用 derived + from 写明推导来源。
+      spec_source:
+        kind: derived
+        ref: "夹具尺寸由任务书参数给定，非真实零件规格"
+        from: "job.parameters.column_diameter"
+        dims: "φ60×8（φ24 中心孔）"
+  mates:
+    # 同心约束 XY，平面重合约束 Z。四个配合合起来完全定位：
+    # 只给同心时 Z 自由度悬空，SW 求解会把零件沿轴向甩开（真机实测）。
+    # CYL 坐标 = 装配位姿下的孔心世界坐标（v1.6.11 按 C:/cad/source 实测几何补）：
+    #   底座板 z 0..12（孔心 z=6）；立柱 z 12..68（凸台 12..18 心 z=15，柱身 18..68 心 z=42.5）；
+    #   法兰盖 z 68..76（孔心 z=71.5）。无坐标寻址会踩 L3 lint（双引用组件必选错面）。
+    - type: concentric
+      between: ["立柱", "底座板"]
+      align: closest
+      lock_rotation: false
+      entities:
+        - component: "立柱"
+          entity: "CYL:15.0@0,0,15"
+          type: FACE
+        - component: "底座板"
+          entity: "CYL:15.2@0,0,6"
+          type: FACE
+    - type: coincident
+      between: ["立柱", "底座板"]
+      align: closest
+      entities:
+        - component: "立柱"
+          entity: "PLANEZ:12.0"
+          type: FACE
+        - component: "底座板"
+          entity: "PLANEZ:12.0"
+          type: FACE
+    - type: concentric
+      between: ["法兰盖", "立柱"]
+      align: closest
+      lock_rotation: true
+      entities:
+        - component: "法兰盖"
+          entity: "CYL:12.2@0,0,71.5"
+          type: FACE
+        - component: "立柱"
+          entity: "CYL:12.0@0,0,42.5"
+          type: FACE
+    - type: coincident
+      between: ["法兰盖", "立柱"]
+      align: closest
+      entities:
+        - component: "法兰盖"
+          entity: "PLANEZ:68.0"
+          type: FACE
+        - component: "立柱"
+          entity: "PLANEZ:68.0"
+          type: FACE
+
+acceptance:
+  rebuild:
+    max_errors: 0
+  interference:
+    max_volume_mm3: 0.0
+    treat_coincidence_as_interference: false
+  body_count:
+    expected: 3
+  stl_assertions:
+    watertight: true
+    volume_tolerance_pct: 2.0
+    bounding_box_tolerance_mm: 0.5
+    # 装配体整体外形：X 120（底座宽）、Y 90（底座深）、Z 76（底座 12 + 立柱 50 + 凸台 6 + 盖 8）
+    # 这一项是"零件有没有装到正确位置"的唯一有效断言：
+    # 上一版 AddComponent5 把毫米当米，三个零件散在 66 米跨度内，
+    # 体积/连通体/干涉三项全部通过，只有包围盒能暴露。
+    expected_bbox_mm: [120.0, 90.0, 76.0]
+  assembly_identity:
+    expected_components: 3
+    require_named: true
+    forbid_compound: true
+# v1.6.11 补录：v1.6.8 起 evidence 为合同强制段，本夹具（真机回归用）
+# 原先缺这一段，validate_contract 直接判 CONTRACT_EVIDENCE_MISSING(11)，
+# SKILL.md 却拿它当回归夹具指路 —— Agent 照做死在第一步。
+evidence:
+  status: verified
+  subject: 底座板 + 立柱 + 法兰盖（三零件叠柱装配，真机回归夹具）
+  sources:
+    - kind: user
+      ref: "C:/cad/source/ 三个 SW2024 原生 .SLDPRT，尺寸见 geometry.hard_locks 与文件头注释"
+      retrieved: "2026-10-24"
+      note: 夹具自身即真源；本段为满足 v1.6.8 取证闸补录，尺寸未做外部核实
+  key_dimensions:
+    # 兑现方式与 acceptance.stl_assertions.expected_bbox_mm 一致（±0.5）
+    - {name: 底座板长, value: 120.0, unit: mm, tolerance: 0.5, check: bbox_x}
+    - {name: 底座板深, value: 90.0, unit: mm, tolerance: 0.5, check: bbox_y}
+    - {name: 总高, value: 76.0, unit: mm, tolerance: 0.5, check: bbox_z}
+  part_list:
+    - name: 底座板
+      feature: 120x90x12 底板，中心 φ30.4 通孔（承接立柱凸台）
+      quantity: 1
+      transmits: true
+    - name: 立柱
+      feature: φ24x50 柱 + 下端 φ30x6 定位凸台
+      quantity: 1
+      transmits: true
+    - name: 法兰盖
+      feature: φ44x8 盖，中心 φ24.4 通孔（套住立柱柱身）
+      quantity: 1
+      transmits: true
+  load_path:
+    - "法兰盖 ← 立柱柱身：同轴配合（r12.2 ↔ r12.0），径向由柱身约束"
+    - "立柱 ← 底座板：凸台定位（r15.0 ↔ r15.2）+ 平面重合，轴向承载传到底板"
+  relative_motion:
+    - "三件均被配合完全约束（预期装配体无剩余自由度）"

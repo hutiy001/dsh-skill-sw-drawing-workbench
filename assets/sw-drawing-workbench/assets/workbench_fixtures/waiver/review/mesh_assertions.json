@@ -1,0 +1,13 @@
+{
+  "status": "PASSED",
+  "measured": {
+    "is_watertight": true
+  },
+  "gates": {
+    "watertight": {
+      "expected": true,
+      "actual": true,
+      "passed": true
+    }
+  }
+}

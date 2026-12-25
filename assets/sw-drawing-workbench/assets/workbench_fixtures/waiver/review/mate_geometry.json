@@ -1,0 +1,10 @@
+{
+  "status": "NO_CYL_TARGETS",
+  "checked": 0,
+  "tolerances": {
+    "xy_mm": 1.0,
+    "z_mm": 1.5,
+    "dia_mm": 0.3
+  },
+  "details": []
+}

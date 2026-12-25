@@ -1,0 +1,498 @@
+# ============================================================================
+# 工作台接口表（阶梯 1）— sw2024-assembly-automation
+#
+# 这张表是「证据总线」的显式契约。此前它只是隐式的：文件名常量散在
+# scripts/logio.py，哪个脚本产出、哪个脚本消费，全靠人记得。
+#
+# 三条铁律（改表前先读）：
+#   1. 构件文件名只以 scripts/logio.py 为真源。本表写 logio_const，
+#      workbench_scan.py 启动时逐条与 logio 常量核对，不符即 101。
+#   2. requires.path 必须是 validate_contract.SCHEMA 里真实存在的路径。
+#      写错的后果不是报错，而是「门禁静默变成不需要」——本表启动时校验。
+#   3. 生产者不得担任自己产物的判官。S5 只造证据，S6 只做判定。
+#      （上一轮设计曾把证据生产并进判官团，落地时发现那就是自证自洽，
+#       所以这里是 8 个子系统，不是 6 个。）
+# ============================================================================
+
+meta:
+  name: "sw2024-assembly-automation · 工作台接口表"
+  version: "1.0.0"
+  created: "2026-10-26"
+  truth_source: "scripts/logio.py"
+  run_anchor: "合同所在目录（logio.review_report_path 的锚点）"
+  evidence_dirs: ["review", "logs"]
+  note: "只读契约。本表不改变任何既有脚本行为，仅供扫描器与看板消费。"
+
+# ---------------------------------------------------------------------------
+# 子系统边界：只负责一件事，产物必须进总线
+# ---------------------------------------------------------------------------
+subsystems:
+  - id: S0
+    name: 元层
+    role: "扫「承诺的动作 ≠ 代码的动作」、判据登记、自测收口"
+    scripts: [check_wiring.py, check_thresholds.py, selftest.py, workbench_scan.py]
+    produces: []
+    judges: []
+
+  - id: S1
+    name: 取证
+    role: "这东西真实长什么样：零件清单、关键尺寸、传力路径"
+    scripts: [image2part.py, webshape.py]
+    produces: [cad_job]
+    judges: [validate_contract.py]
+
+  - id: S2
+    name: 取形
+    role: "把零件找出来或造出来（T-1 至 T3 五级）"
+    scripts: [toolbox.py, partlib.py, partforge.py, step2sldprt.py]
+    produces: [parts_manifest, step_files]
+    judges: []
+
+  - id: S3
+    name: 编译
+    role: "合同到 IR 到配方，纯数据运算，不碰 SolidWorks"
+    scripts: [validate_contract.py, compile_ir.py, generate_recipe.py, validate_recipe.py]
+    produces: [contract_fingerprint, feature_graph, recipe]
+    judges: [validate_recipe.py]
+
+  - id: S4
+    name: 构建
+    role: "只调 sw_native 插组件、摆位、加配合、落盘"
+    scripts: [build_assembly.py, sw_native.py, sw_com.py, sw_math.py]
+    produces: [assembly_sldasm, build_log, native_build]
+    judges: []
+
+  - id: S5
+    name: 证据生产
+    role: "只读装配体，把几何事实变成证据落盘；不做任何判定"
+    scripts: [export_stl.py, probe_interference.py, render_preview.py,
+              visual_signoff.py]
+    produces: [assembly_stl, mass_properties, interference_log, interference_probe,
+               preview_png, visual, visual_review]
+    judges: []
+
+  - id: S6
+    name: 判官团
+    role: "只读总线证据，输出 verdict；不 import 生产者的判定逻辑"
+    scripts: [validate_assembly_tree.py, validate_mesh.py, validate_interference.py,
+              verify_mate_geometry.py, check_dof.py, dof_judge.py, verify_structure.py,
+              verify_visual.py]
+    produces: [assembly_tree, mesh_assertions, interference, mate_geometry, dof_probe,
+               structure, visual_verdict]
+    judges: []
+
+  - id: S7
+    name: 总判
+    role: "汇总判定、裁决冲突、写断点"
+    scripts: [assemble_report.py]
+    produces: [review_report, checkpoint]
+    judges: [selftest.py]
+
+# ---------------------------------------------------------------------------
+# 证据总线：线束清单
+#   dirs   —— 相对 run 目录的搜索子目录（"." 表示 run 目录本体）
+#   status —— status_path 为 null 表示该构件不是判定报告（纯事实/纯文件）
+# ---------------------------------------------------------------------------
+artifacts:
+  - id: cad_job
+    file: cad_job.yaml
+    dirs: ["."]
+    kind: yaml
+    owner: S1
+    producer: validate_contract.py
+    consumers: [compile_ir.py, generate_recipe.py, assemble_report.py]
+    logio_const: null
+    status_path: null
+
+  - id: contract_fingerprint
+    file: contract_fingerprint.json
+    dirs: ["."]
+    kind: json
+    owner: S3
+    producer: validate_contract.py
+    consumers: [assemble_report.py]
+    logio_const: null
+    status_path: null
+
+  - id: recipe
+    file: vba_recipe.json
+    dirs: ["."]
+    kind: json
+    owner: S3
+    producer: generate_recipe.py
+    consumers: [validate_recipe.py, build_assembly.py]
+    logio_const: null
+    status_path: null
+
+  - id: assembly_sldasm
+    file: assembly.SLDASM
+    dirs: ["."]
+    kind: file
+    owner: S4
+    producer: build_assembly.py
+    consumers: [export_stl.py, probe_interference.py, validate_assembly_tree.py,
+                verify_mate_geometry.py, check_dof.py, verify_structure.py]
+    logio_const: null
+    status_path: null
+
+  - id: build_log
+    file: vba_exec.log
+    dirs: [logs]
+    kind: log
+    owner: S4
+    producer: build_assembly.py
+    consumers: [validate_assembly_tree.py, assemble_report.py]
+    logio_const: null
+    status_path: null
+
+  - id: native_build
+    file: native_build.json
+    dirs: [review]
+    kind: json
+    owner: S4
+    producer: build_assembly.py
+    consumers: [assemble_report.py]
+    logio_const: null
+    status_path: null
+
+  - id: assembly_stl
+    file: assembly.stl
+    dirs: [export]
+    kind: file
+    owner: S5
+    producer: export_stl.py
+    consumers: [validate_mesh.py, render_preview.py, verify_structure.py]
+    logio_const: null
+    status_path: null
+
+  - id: mass_properties
+    file: mass_properties.json
+    dirs: [logs]
+    kind: json
+    owner: S5
+    producer: export_stl.py
+    consumers: [validate_mesh.py]
+    logio_const: null
+    status_path: null
+
+  - id: interference_log
+    file: interference.log
+    dirs: [logs]
+    kind: log
+    owner: S5
+    producer: probe_interference.py
+    consumers: [validate_interference.py]
+    logio_const: null
+    status_path: null
+
+  - id: interference_probe
+    file: interference_probe.json
+    dirs: [review]
+    kind: json
+    owner: S5
+    producer: probe_interference.py
+    consumers: [workbench_scan.py]
+    logio_const: EVIDENCE_INTERFERENCE_PROBE
+    status_path: null
+
+  - id: visual
+    file: visual.json
+    dirs: [review]
+    kind: json
+    owner: S5
+    producer: render_preview.py
+    consumers: [assemble_report.py]
+    logio_const: EVIDENCE_VISUAL
+    status_path: status
+
+  # 人工目视签认（v1.7.0）。与 visual.json 是**两件事**：
+  #   visual.json  —— 「渲染成功且不是白图」（机器写的）
+  #   visual_review —— 「谁、何时、看了哪张图、看到什么、结论」（人写的）
+  # 前者永远无法证明后者，6204 事故就死在这个差别上。
+  - id: visual_review
+    file: visual_review.json
+    dirs: [review]
+    kind: json
+    owner: S5
+    producer: visual_signoff.py
+    consumers: [verify_visual.py, assemble_report.py, workbench_scan.py]
+    logio_const: EVIDENCE_VISUAL_REVIEW
+    status_path: status
+
+  # 目视闸的判定结论。由 verify_visual.py 独立复核签认与图片哈希后产出，
+  # 是本技能唯一「证据不是自己采的」构件。
+  - id: visual_verdict
+    file: visual_verdict.json
+    dirs: [review]
+    kind: json
+    owner: S6
+    producer: verify_visual.py
+    consumers: [assemble_report.py, workbench_scan.py]
+    logio_const: EVIDENCE_VISUAL_VERDICT
+    status_path: status
+
+  - id: preview_png
+    file: preview.png
+    dirs: [review]
+    kind: file
+    owner: S5
+    producer: render_preview.py
+    consumers: [人眼]
+    logio_const: PREVIEW_PNG
+    status_path: null
+
+  - id: assembly_tree
+    file: assembly_tree.json
+    dirs: [review]
+    kind: json
+    owner: S6
+    producer: validate_assembly_tree.py
+    consumers: [assemble_report.py]
+    logio_const: EVIDENCE_TREE
+    aliases: [assembly_identity.json]
+    status_path: status
+
+  - id: mesh_assertions
+    file: mesh_assertions.json
+    dirs: [review]
+    kind: json
+    owner: S6
+    producer: validate_mesh.py
+    consumers: [assemble_report.py]
+    logio_const: EVIDENCE_MESH
+    status_path: status
+
+  - id: interference
+    file: interference.json
+    dirs: [review]
+    kind: json
+    owner: S6
+    producer: validate_interference.py
+    consumers: [assemble_report.py]
+    logio_const: EVIDENCE_INTERFERENCE
+    status_path: status
+
+  - id: mate_geometry
+    file: mate_geometry.json
+    dirs: [review]
+    kind: json
+    owner: S6
+    producer: verify_mate_geometry.py
+    consumers: [assemble_report.py]
+    logio_const: EVIDENCE_MATE_GEOMETRY
+    status_path: status
+
+  - id: dof_probe
+    file: dof_probe.json
+    dirs: [review]
+    kind: json
+    owner: S6
+    producer: check_dof.py
+    consumers: [assemble_report.py]
+    logio_const: EVIDENCE_DOF
+    status_path: result.verdict
+
+  - id: structure
+    file: structure.json
+    dirs: [review]
+    kind: json
+    owner: S6
+    producer: verify_structure.py
+    consumers: [assemble_report.py]
+    logio_const: EVIDENCE_STRUCTURE
+    status_path: status
+
+  - id: review_report
+    file: review_report.json
+    dirs: [review]
+    kind: json
+    owner: S7
+    producer: assemble_report.py
+    consumers: [人]
+    logio_const: null
+    status_path: overall_status
+
+  - id: checkpoint
+    file: checkpoint.json
+    dirs: ["."]
+    kind: json
+    owner: S7
+    producer: assemble_report.py
+    consumers: [workbench_scan.py]
+    logio_const: null
+    status_path: null
+
+# ---------------------------------------------------------------------------
+# 七盏灯：门禁定义
+#   requires  —— 全部为空表示「恒常必需」；任一满足即必需（any-of）
+#   pass      —— 判绿的状态值
+#   waiver    —— 合法弃权值（灯为紫，不是绿也不是红）
+#   sound_*   —— 「绿灯但证据不成立」的检测（6204 事后新增，v1 工作台口径）
+# ---------------------------------------------------------------------------
+gates:
+  - id: identity
+    name: 身份门禁
+    short: 身份
+    owner: S6
+    artifact: assembly_tree
+    requires:
+      - {path: acceptance.assembly_identity, mode: truthy}
+    pass: [PASSED]
+    waiver: []
+    sound_artifacts: [build_log]
+    sound_rules: []
+    rerun: offline
+    evidence_replay: ["measured.count", "measured.mate_count"]
+    invoke:
+      script: validate_assembly_tree.py
+      args: ["@assembly", "@contract", "--log", "@log"]
+      self_measured: true
+      note: "判官自读构建日志得实测组件计数，不打开装配体；measured 段落盘可复算"
+
+  - id: mesh
+    name: 网格断言
+    short: mesh
+    owner: S6
+    artifact: mesh_assertions
+    requires: []
+    pass: [PASSED]
+    waiver: []
+    sound_artifacts: [assembly_stl, mass_properties]
+    sound_rules: []
+    rerun: offline
+    evidence_replay: ["measured", "gates"]
+    invoke:
+      script: validate_mesh.py
+      args: ["@stl", "@contract"]
+      self_measured: true
+      note: "判官用 trimesh 自己量 STL；measured 与逐项 gates 落盘，可离线复算"
+
+  - id: interference
+    name: 干涉检查
+    short: 干涉
+    owner: S6
+    artifact: interference
+    requires: []
+    pass: [PASSED]
+    waiver: []
+    sound_artifacts: [interference_probe]
+    sound_rules:
+      - {artifact: interference_probe, path: count, equals: 0,
+         msg: "探针记录到干涉存在，门禁却判通过"}
+    rerun: offline
+    evidence_replay: ["measured.count", "measured.max_volume_mm3"]
+    invoke:
+      script: validate_interference.py
+      args: ["@assembly", "@contract", "--log", "@log"]
+      self_measured: true
+      note: "判官只读探针写的日志，判定不碰 SolidWorks；measured 段落盘可复算"
+
+  - id: mate
+    name: 配合构型
+    short: 构型
+    owner: S6
+    artifact: mate_geometry
+    requires:
+      - {path: assembly.mates, mode: nonempty}
+    pass: [MATE_GEOMETRY_OK]
+    waiver: [NO_CYL_TARGETS]
+    sound_artifacts: []
+    sound_rules: []
+    rerun: sw
+    evidence_replay: ["checked", "tolerances", "details"]
+    invoke:
+      script: verify_mate_geometry.py
+      args: ["@assembly", "@contract"]
+      self_measured: true
+      note: "判官自己量孔心坐标再与合同比；details 逐孔落盘实测值，可复算"
+
+  - id: dof
+    name: 机构能动性
+    short: 能动
+    owner: S6
+    artifact: dof_probe
+    requires:
+      - {path: acceptance.dof_probe, mode: truthy}
+    pass: [DOF_OK]
+    waiver: [DOF_NO_PARAM]
+    sound_artifacts: []
+    sound_rules: []
+    rerun: sw
+    evidence_replay: ["result", "drive", "control"]
+    invoke:
+      script: check_dof.py
+      args: ["@assembly", "@contract", "--out-dir", "@outdir"]
+      self_measured: true
+      note: "check_dof 驱动实测 + dof_judge 判定在同一次运行内完成；drive/control 原始读数落盘，判定逻辑可离线重算"
+
+  - id: structure
+    name: 结构取证
+    short: 结构
+    owner: S6
+    artifact: structure
+    requires:
+      - {path: evidence.part_list, mode: nonempty}
+    pass: [STRUCTURE_OK]
+    waiver: [STRUCTURE_WAIVED]
+    sound_artifacts: []
+    sound_rules: []
+    rerun: sw
+    evidence_replay: ["checks"]
+    invoke:
+      script: verify_structure.py
+      args: ["@assembly", "@contract", "--stl", "@stl"]
+      self_measured: true
+      note: "判官按合同 evidence 逐项量实体；checks 每项带 measured/tolerance/ok，可复算"
+
+  - id: visual
+    name: 目视验收
+    short: 目视
+    owner: S7
+    artifact: visual_verdict
+    requires:
+      - {path: evidence.status, mode: equals, value: verified}
+    pass: [VISUAL_OK]
+    waiver: []
+    # 判官要判的原始证据不是自己采的：签认由人写，图由渲染器产。
+    # 这三条（self_measured: false + evidence_inputs + 生产者异己）
+    # 由 judge_proto --check 逐条验证，缺一条就退回按「自采自判」处理。
+    evidence_inputs: [visual_review, preview_png]
+    # 判定结论必须在，且它复核的「签认 + 图」也必须在：三者缺一，
+    # 这道绿就不成立 —— 这正是 UNSOUND 要抓的形态。
+    sound_artifacts: [visual_review, preview_png]
+    sound_rules: []
+    rerun: offline
+    invoke:
+      script: verify_visual.py
+      args: ["@run"]
+      self_measured: false
+      note: >-
+        本闸在 v1.7.0 之前没有独立判官：状态由渲染器 render_preview.py 自写
+        （PREVIEW_OK），那是生产者兼任判官，也是 6204 事故能够漏网的根源。
+        现已改为两步：人（或能看图的 Agent）用 visual_signoff.py 写下
+        review/visual_review.json 并钉住图片 sha256；判官 verify_visual.py
+        独立复核「签的还是不是现在这张图」，产出 review/visual_verdict.json。
+        判官不 import 签认工具、不进 SW，是本技能唯一证据不自采的闸。
+        它答不了「这张图对不对」——所以 findings 必须写清看到了什么。
+
+# ---------------------------------------------------------------------------
+# 可疑签名：把「全绿」本身当成需要解释的信号
+#   每条 id 必须同时存在于 workbench_scan.py 的 SUSPICION_RULES，
+#   缺一边即 101（与 check_thresholds 的 REGISTRY 同规矩：没有实现的声明会腐化）。
+# ---------------------------------------------------------------------------
+suspicions:
+  - id: all_green_without_visual
+    severity: high
+    desc: "除目视外全绿，但目视未跑 —— 6204 事故的签名（自洽但没人看过）"
+  - id: geometry_unverified
+    severity: high
+    desc: "配合构型弃权且能动性未声明 —— 几何没有任何一道闸在约束"
+  - id: structure_waived
+    severity: medium
+    desc: "结构取证被豁免 —— 「是不是那个东西」无人验证"
+  - id: detector_may_be_dead
+    severity: medium
+    desc: "干涉判绿但探针证据缺失 —— 无法区分真没干涉与检测器空转"
+  - id: checkpoint_stale
+    severity: low
+    desc: "断点记录的整体状态优于当前实测 —— 证据被回滚过但没重写断点"

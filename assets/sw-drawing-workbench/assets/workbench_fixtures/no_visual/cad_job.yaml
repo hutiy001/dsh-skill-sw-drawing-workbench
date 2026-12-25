@@ -1,0 +1,24 @@
+acceptance:
+  assembly_identity:
+    expected_components: 2
+  dof_probe:
+    angle_deg: 10
+    driver: a
+assembly:
+  base_component: a.SLDPRT
+  components: []
+  mates:
+  - type: concentric
+evidence:
+  part_list:
+  - name: a
+  status: waived
+  waive_reason: 合成夹具：只验可疑签名
+job:
+  id: wb-no_visual
+  type: assembly
+source:
+  base_dir: .
+  files:
+  - path: a.SLDPRT
+    role: base

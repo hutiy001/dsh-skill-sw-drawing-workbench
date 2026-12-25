@@ -1,0 +1,4 @@
+﻿timestamp	commit	skill	old_score	new_score	status	dimension	note	eval_mode
+2026-10-21T21:35	baseline	sw2024-assembly-automation	-	68.1	baseline	-	初始评估	dry_run
+2026-10-21T21:50	v1.1.0	sw2024-assembly-automation	68.1	86.4	improved	真实装配体身份门禁 + 爆炸视图 + 宿主探测修复	新增 validate_assembly_tree.py 门禁、exploded_view.bas 模板、合同 assembly_identity/exploded_view 字段、run_vba.py CLSID 注册探测；selftest 15→19 用例全过；SW2024 真机 COM 连通验证	dry_run+host_probe
+2026-10-22T00:15	v1.1.1	sw2024-assembly-automation	86.4	91.0	improved	爆炸方向真机可控 + 位置/爆炸门禁硬化 + RunMacro 鲁棒性	AddExplodeStep2 Error=3 根因(Mark=1)+Select2返回值不可信+日志门控重试+看门狗+日志轮转+Kill窄豁免+跑前清文档；三零件真机 e2e PASSED，爆炸 +160/+90 实测吻合，selftest 19/19	real_run

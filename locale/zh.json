@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SW工作台技能",
+    "description": "将自然语言设计方案自动转化为 SolidWorks 2024 装配体：生成设计合同、Feature Graph IR 和构建配方，通过 comtypes 早绑定直接调用 IAssemblyDoc 完成原生装配（不经 VBA 宏），并执行身份门禁、trimesh 外部断言、原生干涉检查、配合构型校验、机构能动性验证、结构取证、散落检测与目视签认，最后以产品中文名的可编辑 STEP 装配体交付。支持五级取形：SW Toolbox 标准件(T-1) > 本地模型库(T0) > 在线模型库(T1) > 网络取形(T2) > 原型锻造(T3)。技能正文每次加载都从 assets/ 重读，改 SKILL.md 立即生效。",
+    "detail": "docs/DETAIL.md"
+  }
+}

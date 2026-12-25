@@ -1,0 +1,69 @@
+name: sw-drawing-workbench
+# 工作台对外名称（v1.8.2）：用户口中的「SW工作台」
+workbench_name: "SW工作台"
+# 流程唯一真源：改流程先改 references/workflow.md
+workflow_doc: "references/workflow.md"
+version: "1.8.2"
+license: MIT
+
+# 仅作元数据/检索用；真正决定是否激活的是 SKILL.md 的 description 与触发条件
+triggers:
+  - "用 SolidWorks 2024 生成装配体"
+  - "根据这段设计方案自动装配"
+  - "文字生成 SW 装配体图纸"
+  - "SW2024 自动装配"
+  - "SolidWorks 装配体自动化"
+  - "cad_job 编译执行"
+
+platform:
+  os: "windows-x64"
+  solidworks: "2024"
+  host: "DeepSeek Harness"
+  skill_root: "<插件资源目录>"
+  dsh_entry: "<插件资源目录>/sw_workbench.py"
+  default_python: "${DSH_SW_PYTHON:-python}"
+
+execution:
+  # v1.6.3：唯一执行路径。本机宏引擎整段失效（RunMacro 恒 False），
+  # 整条 VBA 链路已归档到 _archive/v1.6.3_vba_path_removed/。
+  path: "native-comtypes"
+  builder: "scripts/build_assembly.py"
+  geometry_layer: "scripts/sw_native.py"
+  evidence:                                    # 几何门禁的输入由谁产出
+    stl_and_mass: "scripts/export_stl.py"
+    interference: "scripts/probe_interference.py"
+  unsupported:                                 # 实现依赖宏，已移除；合同写入即被拒绝
+    - exploded_view
+    - multi_view_preview
+  mcp_required: false
+  allowed_tools: ["Read", "Write", "Edit", "ops_bash"]
+
+runtime:
+  python: ">=3.8"
+  python_deps:
+    - pyyaml
+    - trimesh
+    - numpy
+    - comtypes         # 装配必需（scripts/sw_native.py 早绑定 IAssemblyDoc）
+    - pywin32          # 配合构型校验 + 宿主探测需要
+    - opencv-python    # 仅图像/照片输入路线需要（image2part.py / webshape.py 硬依赖）
+    - pillow           # 仅图像/照片输入路线需要（DPI 估算 / 尺寸 OCR）
+    - build123d        # 仅零件锻造路线需要（partforge.py 硬依赖，步骤 2.5）
+
+paths:
+  run_root: "C:/cad/run"
+  quarantine: "C:/cad/run/quarantine"
+  archive: "_archive"
+
+# 打包/分发本技能时必须排除的目录（本地备份与隔离产物，不进技能包）
+pack_exclude:
+  - "_archive/"
+  - "_deprecated_fork/"
+  - "__pycache__/"
+
+policies:
+  source_policy: "copy_on_write"
+  dual_validation_required: true
+  interference_gate_mm3: 0.0
+  max_contract_retries: 3
+  max_ir_retries: 2

@@ -1,0 +1,29 @@
+{
+  "ir_version": "1.0",
+  "kind": "assembly",
+  "job_id": "",
+  "base": {
+    "source": "",
+    "config": "",
+    "placement": {
+      "semantic_ref": ".origin"
+    }
+  },
+  "components": [
+    {
+      "name": "",
+      "source": "",
+      "quantity": 1,
+      "config": "",
+      "placement": {
+        "semantic_ref": ""
+      },
+      "mates": []
+    }
+  ],
+  "mates": [],
+  "acceptance_ref": "cad_job.yaml#/acceptance",
+  "meta": {
+    "note": "placement 只允许 semantic_ref；禁止硬编码坐标，除非该坐标已在合同 geometry.anchors 中声明"
+  }
+}

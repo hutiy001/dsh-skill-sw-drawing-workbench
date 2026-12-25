@@ -1,0 +1,24 @@
+{
+  "ir_version": "1.0",
+  "kind": "assembly",
+  "job_id": "asm-sw2024-sample-001",
+  "base": {
+    "source": "housing.SLDPRT",
+    "placement": {
+      "semantic_ref": "housing.origin"
+    }
+  },
+  "components": [
+    {
+      "name": "shaft",
+      "source": "shaft.SLDPRT",
+      "quantity": 1,
+      "placement": {
+        "semantic_ref": "housing.main_bore_axis"
+      },
+      "mates": []
+    }
+  ],
+  "mates": [],
+  "acceptance_ref": "cad_job.yaml#/acceptance"
+}
