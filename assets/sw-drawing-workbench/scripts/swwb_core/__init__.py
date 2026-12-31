@@ -15,6 +15,8 @@ from .online_catalog import (
     CatalogCandidate, CatalogProvider, CallableCatalogProvider, CatalogSearchService,
 )
 from .download_manager import CADDownloadManager
+from .manufacturer_catalog import ManufacturerFeedProvider
+from .step_geometry import CadQuerySTEPBackend, STEPGeometryAnalyzer
 
 __all__ = [
     "API_VERSION",
@@ -40,5 +42,8 @@ __all__ = [
     "CallableCatalogProvider",
     "CatalogSearchService",
     "CADDownloadManager",
+    "ManufacturerFeedProvider",
+    "CadQuerySTEPBackend",
+    "STEPGeometryAnalyzer",
     "sha256_file",
 ]
