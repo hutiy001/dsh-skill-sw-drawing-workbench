@@ -186,7 +186,7 @@ class PhaseD2Tests(unittest.TestCase):
     def test_cadquery_backend_worker_timeout_is_reported(self):
         worker = os.path.join(self.root, "slow_step_worker.py")
         with open(worker, "w", encoding="utf-8") as handle:
-            handle.write("import time\\ntime.sleep(3)\\n")
+            handle.write("import time\ntime.sleep(3)\n")
         with self.assertRaises(WorkbenchError) as caught:
             CadQuerySTEPBackend(timeout_seconds=1, worker_path=worker).analyze(
                 os.path.join(self.root, "dummy.step"), unit="MM"
