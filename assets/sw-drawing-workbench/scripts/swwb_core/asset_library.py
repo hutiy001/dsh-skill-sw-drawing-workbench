@@ -151,6 +151,21 @@ class AssetLibrary:
         if not asset:
             raise WorkbenchError("ASSET_NOT_FOUND", "Unknown logical asset: " + str(asset_id),
                                  category=ErrorCategory.INPUT)
+        if not asset["current_revision_id"]:
+            raise WorkbenchError("ASSET_CURRENT_REVISION_MISSING",
+                                 "Asset must have a current revision before verification",
+                                 category=ErrorCategory.VALIDATION)
+        current_revision = self.store.get_row(
+            "asset_revisions", "asset_revision_id", asset["current_revision_id"]
+        )
+        active_file = self.store.connection.execute(
+            "SELECT 1 FROM physical_files WHERE asset_revision_id=? AND status='ACTIVE' LIMIT 1",
+            (asset["current_revision_id"],),
+        ).fetchone()
+        if not current_revision or current_revision["status"] != "ACTIVE" or not active_file:
+            raise WorkbenchError("ASSET_CURRENT_REVISION_INVALID",
+                                 "Asset verification requires an ACTIVE current revision with an ACTIVE physical file",
+                                 category=ErrorCategory.VALIDATION)
         if not isinstance(validation_evidence_ids, list) or not validation_evidence_ids:
             raise WorkbenchError("ASSET_VALIDATION_EVIDENCE_MISSING",
                                  "At least one current PASS validation evidence is required",
@@ -729,6 +744,8 @@ class AssetLibrary:
                 ).fetchall()
                 files = [dict(x) for x in file_rows
                          if allowed_formats is None or x["format"].upper() in allowed_formats]
+                if data["lifecycle_status"] == "VERIFIED":
+                    files = [x for x in files if x["status"] == "ACTIVE"]
                 if allowed_formats and not files:
                     continue
             data["physical_files"] = files
