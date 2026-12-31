@@ -1,0 +1,258 @@
+"""Offline design-intent to reviewable part workflow planning.
+
+This planner selects routes and orders tasks; it does not generate geometry or
+execute SolidWorks. Every CAD-affecting step remains approval-gated and pending
+machine validation until an installation acceptance record exists.
+"""
+from __future__ import absolute_import
+
+import copy
+import re
+
+from .feature_graph import FeatureGraphError, FeatureGraphPlanner, FeatureGraphValidator
+from .protocol import stable_fingerprint
+
+PLAN_SCHEMA = "swwb.design-workflow-plan.v1"
+_COMPONENT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")
+_REUSE_ACTIONS = {
+    "COPY_AND_REUSE_AFTER_VALIDATION",
+    "COPY_AND_ADAPT_AFTER_INTERFACE_REVIEW",
+    "REVIEW_SOURCE_THEN_REUSE",
+    "REVIEW_SOURCE_THEN_ADAPT",
+}
+
+
+class DesignWorkflowError(ValueError):
+    def __init__(self, code, message, path=None):
+        ValueError.__init__(self, message)
+        self.code = code
+        self.path = path
+
+
+def _fail(code, message, path=None):
+    raise DesignWorkflowError(code, message, path)
+
+
+def _validate_component_dependencies(components):
+    by_id = {item["component_id"]: item for item in components}
+    incoming = {}
+    for item in components:
+        deps = item.get("depends_on", [])
+        if not isinstance(deps, list) or any(not isinstance(x, str) for x in deps):
+            _fail("DESIGN_DEPENDENCIES_INVALID",
+                  "depends_on must be a list of component IDs",
+                  "components." + item["component_id"])
+        if len(deps) != len(set(deps)) or item["component_id"] in deps:
+            _fail("DESIGN_DEPENDENCIES_INVALID",
+                  "Component dependencies must be unique and cannot include self",
+                  "components." + item["component_id"])
+        missing = set(deps) - set(by_id)
+        if missing:
+            _fail("DESIGN_DEPENDENCY_MISSING",
+                  "Unknown component dependencies: " + ", ".join(sorted(missing)),
+                  "components." + item["component_id"])
+        incoming[item["component_id"]] = set(deps)
+    ready = sorted(key for key, deps in incoming.items() if not deps)
+    order = []
+    while ready:
+        current = ready.pop(0)
+        order.append(current)
+        for key in sorted(incoming):
+            if current in incoming[key]:
+                incoming[key].remove(current)
+                if not incoming[key] and key not in order and key not in ready:
+                    ready.append(key)
+                    ready.sort()
+    if len(order) != len(components):
+        _fail("DESIGN_DEPENDENCY_CYCLE", "Component dependency graph contains a cycle")
+    return order
+
+
+class DesignWorkflowPlanner(object):
+    """Create deterministic, reviewable work packages from an approved design brief."""
+
+    def __init__(self, graph_validator=None, graph_planner=None):
+        self.graph_validator = graph_validator or FeatureGraphValidator()
+        self.graph_planner = graph_planner or FeatureGraphPlanner(self.graph_validator)
+
+    def _route(self, component, reuse):
+        candidates = (reuse or {}).get("candidates", [])
+        if not isinstance(candidates, list):
+            _fail("DESIGN_REUSE_RESULT_INVALID", "Reuse candidates must be a list",
+                  "reuse_results." + component["component_id"])
+        reusable = [item for item in candidates
+                    if isinstance(item, dict) and item.get("action") in _REUSE_ACTIONS]
+        reusable.sort(key=lambda item: (
+            -float(item.get("score", 0) or 0),
+            str(item.get("asset_revision_id", "")),
+        ))
+        selected = reusable[0] if reusable else None
+        if selected:
+            action = selected["action"]
+            if action == "COPY_AND_REUSE_AFTER_VALIDATION":
+                return "COPY_REUSE", selected, [
+                    ("COPY_SOURCE_TO_PROJECT", "Copy verified source to project workspace", True),
+                    ("VALIDATE_INTERFACES_AND_GEOMETRY", "Validate interfaces, geometry and tolerances", True),
+                ]
+            if action == "COPY_AND_ADAPT_AFTER_INTERFACE_REVIEW":
+                return "COPY_ADAPT", selected, [
+                    ("REVIEW_SOURCE_AND_INTERFACES", "Review source asset, license and interface compatibility", True),
+                    ("COPY_SOURCE_TO_PROJECT", "Create a copy-on-write project derivative", True),
+                    ("ADAPT_FEATURES", "Adapt dimensions/features against approved bounds", True),
+                    ("VALIDATE_INTERFACES_AND_GEOMETRY", "Validate all changed and dependent interfaces", True),
+                ]
+            if action in ("REVIEW_SOURCE_THEN_REUSE", "REVIEW_SOURCE_THEN_ADAPT"):
+                tasks = [
+                    ("REVIEW_SOURCE_LICENSE_AND_ENGINEERING", "Resolve source lifecycle, license and engineering review", True),
+                ]
+                if action == "REVIEW_SOURCE_THEN_ADAPT":
+                    tasks.extend([
+                        ("COPY_SOURCE_TO_PROJECT", "Create a copy-on-write project derivative", True),
+                        ("ADAPT_FEATURES", "Adapt dimensions/features against approved bounds", True),
+                        ("VALIDATE_INTERFACES_AND_GEOMETRY", "Validate all changed and dependent interfaces", True),
+                    ])
+                    return "REVIEW_THEN_ADAPT", selected, tasks
+                tasks.extend([
+                    ("COPY_SOURCE_TO_PROJECT", "Copy reviewed source to project workspace", True),
+                    ("VALIDATE_INTERFACES_AND_GEOMETRY", "Validate interfaces, geometry and tolerances", True),
+                ])
+                return "REVIEW_THEN_REUSE", selected, tasks
+        graph = component.get("feature_graph")
+        if graph is not None:
+            try:
+                self.graph_validator.validate(graph)
+            except FeatureGraphError as exc:
+                _fail("DESIGN_FEATURE_GRAPH_INVALID",
+                      "Component Feature Graph is invalid: " + str(exc),
+                      "components." + component["component_id"] + ".feature_graph")
+            return "FEATURE_GRAPH_BUILD", None, [
+                ("VALIDATE_FEATURE_GRAPH", "Validate the approved Feature Graph", False),
+                ("REVIEW_MODELING_PLAN", "Review ordered features, dimensions and dependencies", True),
+                ("EXECUTE_FEATURE_GRAPH", "Execute approved modeling operations through CAD adapter", True),
+                ("VALIDATE_INTERMEDIATE_GEOMETRY", "Validate solids, dimensions and geometric assertions", True),
+            ]
+        if component.get("partforge_supported") is True:
+            return "PARTFORGE_CANDIDATE", None, [
+                ("REVIEW_PARTFORGE_PARAMETERS", "Review archetype, standard and parameter mapping", True),
+                ("GENERATE_PARTFORGE_STEP", "Generate neutral geometry in isolated worker", True),
+                ("CONVERT_TO_NATIVE_PART", "Convert to native SLDPRT through SolidWorks adapter", True),
+                ("VALIDATE_INTERMEDIATE_GEOMETRY", "Validate solids, dimensions and geometric assertions", True),
+            ]
+        return "FEATURE_GRAPH_AUTHORING_REQUIRED", None, [
+            ("AUTHOR_FEATURE_GRAPH", "Author Feature Graph from approved design input", True),
+            ("VALIDATE_FEATURE_GRAPH", "Validate schema, operations, ranges and DAG", False),
+            ("REVIEW_MODELING_PLAN", "Review ordered features, dimensions and dependencies", True),
+            ("EXECUTE_FEATURE_GRAPH", "Execute approved modeling operations through CAD adapter", True),
+            ("VALIDATE_INTERMEDIATE_GEOMETRY", "Validate solids, dimensions and geometric assertions", True),
+        ]
+
+    def plan(self, request, reuse_results=None):
+        if not isinstance(request, dict):
+            _fail("DESIGN_REQUEST_INVALID", "Design request must be an object")
+        for key in ("design_id", "design_input", "components"):
+            if key not in request:
+                _fail("DESIGN_FIELDS_REQUIRED", "Missing field: " + key)
+        design_id = request["design_id"]
+        if not isinstance(design_id, str) or not _COMPONENT_ID.match(design_id):
+            _fail("DESIGN_ID_INVALID", "design_id must be a stable identifier")
+        brief = request["design_input"]
+        if not isinstance(brief, dict) or not brief:
+            _fail("DESIGN_INPUT_REQUIRED", "design_input must be a non-empty approved input object")
+        if brief.get("approval_status") not in ("APPROVED", "BASELINED"):
+            _fail("DESIGN_INPUT_NOT_APPROVED",
+                  "Design input must be explicitly APPROVED or BASELINED before planning")
+        if not isinstance(brief.get("requirements"), list) or not brief["requirements"]:
+            _fail("DESIGN_REQUIREMENTS_REQUIRED",
+                  "At least one explicit design requirement is required")
+        components = request["components"]
+        if not isinstance(components, list) or not components:
+            _fail("DESIGN_COMPONENTS_REQUIRED", "At least one component is required")
+        normalized = []
+        seen = set()
+        for index, raw in enumerate(components):
+            path = "components[%d]" % index
+            if not isinstance(raw, dict):
+                _fail("DESIGN_COMPONENT_INVALID", "Component must be an object", path)
+            component_id = raw.get("component_id")
+            if not isinstance(component_id, str) or not _COMPONENT_ID.match(component_id):
+                _fail("DESIGN_COMPONENT_ID_INVALID", "Invalid component_id", path)
+            if component_id in seen:
+                _fail("DESIGN_COMPONENT_ID_DUPLICATE", "component_id must be unique", path)
+            seen.add(component_id)
+            name = raw.get("name")
+            if not isinstance(name, str) or not name.strip():
+                _fail("DESIGN_COMPONENT_NAME_REQUIRED", "Component name is required", path)
+            deps = raw.get("depends_on", [])
+            normalized.append({
+                "component_id": component_id,
+                "name": name.strip(),
+                "category": str(raw.get("category") or ""),
+                "depends_on": copy.deepcopy(deps),
+                "target_geometry": copy.deepcopy(raw.get("target_geometry")),
+                "target_interfaces": copy.deepcopy(raw.get("target_interfaces")),
+                "feature_graph": copy.deepcopy(raw.get("feature_graph")),
+                "partforge_supported": raw.get("partforge_supported") is True,
+                "criticality": str(raw.get("criticality") or "NORMAL").upper(),
+            })
+            if normalized[-1]["criticality"] not in ("LOW", "NORMAL", "HIGH", "SAFETY_CRITICAL"):
+                _fail("DESIGN_CRITICALITY_INVALID", "Unsupported criticality", path)
+        component_order = _validate_component_dependencies(normalized)
+        reuse_results = reuse_results or {}
+        if not isinstance(reuse_results, dict):
+            _fail("DESIGN_REUSE_RESULT_INVALID", "reuse_results must be an object")
+        tasks = []
+        component_plans = []
+        final_task_by_component = {}
+        for component_id in component_order:
+            component = next(item for item in normalized if item["component_id"] == component_id)
+            route, source, route_tasks = self._route(component, reuse_results.get(component_id))
+            previous = []
+            upstream = [final_task_by_component[x] for x in component["depends_on"]]
+            for sequence, (kind, title, approval) in enumerate(route_tasks, 1):
+                task_id = component_id + "." + str(sequence).zfill(2) + "." + kind.lower()
+                deps = list(previous[-1:]) + (upstream if sequence == 1 else [])
+                task = {
+                    "task_id": task_id, "component_id": component_id,
+                    "sequence": sequence, "kind": kind, "title": title,
+                    "depends_on": sorted(set(deps)),
+                    "approval_required": bool(approval),
+                    "state": "BLOCKED_PENDING_APPROVAL" if approval else "READY_FOR_REVIEW",
+                    "execution_state": "PLAN_ONLY",
+                    "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+                }
+                tasks.append(task)
+                previous.append(task_id)
+            final_task_by_component[component_id] = previous[-1]
+            component_plans.append({
+                "component_id": component_id, "name": component["name"],
+                "route": route,
+                "source_asset_revision_id": (source or {}).get("asset_revision_id"),
+                "source_asset_id": (source or {}).get("asset_id"),
+                "depends_on": list(component["depends_on"]),
+                "criticality": component["criticality"],
+                "final_task_id": previous[-1],
+                "lifecycle_after_generation": "UNVERIFIED",
+            })
+        for component in component_plans:
+            component["dependent_components"] = sorted(
+                item["component_id"] for item in component_plans
+                if component["component_id"] in item["depends_on"]
+            )
+        plan_body = {
+            "plan_schema": PLAN_SCHEMA,
+            "design_id": design_id,
+            "design_input_fingerprint": stable_fingerprint(brief),
+            "component_order": component_order,
+            "components": component_plans,
+            "tasks": tasks,
+            "approval_policy": {
+                "require_approval_before_cad_mutation": True,
+                "require_independent_engineering_review": True,
+                "require_license_review_for_reused_sources": True,
+                "never_auto_promote_generated_assets": True,
+            },
+            "execution_state": "PLAN_ONLY",
+            "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+        }
+        plan_body["plan_fingerprint"] = stable_fingerprint(plan_body)
+        return plan_body
