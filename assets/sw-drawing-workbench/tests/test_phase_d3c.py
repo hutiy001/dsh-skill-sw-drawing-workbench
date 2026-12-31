@@ -193,7 +193,7 @@ class NativeDerivationPlanTests(unittest.TestCase):
             "Bracket-RevB", [{
                 "name": "D1@Sketch1", "expected_current_mm": 10,
                 "value_mm": 12, "min_mm": 8, "max_mm": 15,
-            }],
+            }], "Default",
         )
 
     def test_current_verified_source_creates_copy_on_write_plan(self):
