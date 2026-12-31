@@ -98,7 +98,9 @@ def classify_part(name, category="", feature_summary=None, skill_root=None, limi
     combined = text + " " + feature_text
     candidates = []
     for item in catalog["entries"]:
-        terms = [item["key"].replace("_", " "), item["display_name"], item["example_spec"]]
+        # Example specifications are display-only: numeric fragments such as "8"
+        # must never create false archetype matches (e.g. M8 -> washer size 8).
+        terms = [item["key"].replace("_", " "), item["display_name"]]
         alias_terms = [alias for alias, target in catalog["aliases"].items()
                        if target == item["key"]]
         best = 0.0
@@ -111,7 +113,7 @@ def classify_part(name, category="", feature_summary=None, skill_root=None, limi
                 score = 1.0
             else:
                 tokens = [part for part in token.replace("-", " ").replace("_", " ").split()
-                          if len(part) > 1]
+                          if len(part) > 2 and not part.isdigit()]
                 hits = sum(1 for part in tokens if part in combined)
                 score = hits / float(len(tokens)) if tokens else 0.0
                 if token in feature_text:
