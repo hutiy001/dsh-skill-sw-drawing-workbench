@@ -18,6 +18,7 @@ from .download_manager import CADDownloadManager
 from .manufacturer_catalog import ManufacturerFeedProvider
 from .step_geometry import CadQuerySTEPBackend, STEPGeometryAnalyzer
 from .part_reuse import PartReuseService
+from .library_geometry import GeometryFingerprintService, SolidWorksNativePartBackend
 
 __all__ = [
     "API_VERSION",
@@ -47,5 +48,7 @@ __all__ = [
     "CadQuerySTEPBackend",
     "STEPGeometryAnalyzer",
     "PartReuseService",
+    "GeometryFingerprintService",
+    "SolidWorksNativePartBackend",
     "sha256_file",
 ]
