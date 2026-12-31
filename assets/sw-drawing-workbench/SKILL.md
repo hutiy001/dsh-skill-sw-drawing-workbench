@@ -109,6 +109,13 @@ metadata:
 - 装配构建任务必须依赖所有零件最终任务及装配计划审批；worker 在启动 COM 前检查路径白名单、零件文件、配方引用和本次运行目录无旧产物。
 - 装配体保存后必须从不同路径复制并重新打开，核对组件数量、配合数量，并要求恰好一个固定基座。仅此代表结构装配验收，不代表干涉、自由度、配合稳定性或可制造性已验证。
 - D3-G4 详细设计见 `docs/architecture/V2.1-phase-D3G4-smart-assembly-engine.md`。
+- D3-G5 在 G4 装配构建后增加独立、只读的原生质量诊断任务；必须经独立审批、worker attempt context 和路径白名单校验，不得修改或保存装配几何。
+- 干涉检测必须使用 SolidWorks `IAssemblyDoc.InterferenceDetectionManager`，显式排除重合接触、包含多实体零件干涉、记录干涉组件及体积；可能干涉只能标记 WARNING，确认干涉标记 ERROR。
+- 组件约束状态读取 `IComponent2.GetConstrainedStatus()` 并保留原始枚举值；不得把组件约束状态冒充精确自由度数。自由度/冗余配合的 Motion Analysis 级分析仍属后续阶段。
+- 配合特征错误读取 `IFeature.GetErrorCode2()`；无法读取不得默认为无错误。质量报告必须区分 PASS/WARN/FAIL 与 worker 执行失败。
+- 质量任务只读取已保存 SLDASM，写入新的 `review/assembly_quality.json`，绝不覆盖既有报告、绝不自动修复配合或移动零件。
+- D3-G5 详细设计见 `docs/architecture/V2.1-phase-D3G5-assembly-quality-engine.md`。
+
 
 - G3 支持实体数量、体积范围、X/Y/Z 包围盒范围、面数量及必需特征树名称检查。验收规则来自已批准设计输入，不得根据生成结果反向臆造。
 - 每个 G3 原生零件必须生成 `<part>.validation.json` 证据文件，包含模型/图纸哈希、测量指标、逐项检查、审批与工作流尝试来源。禁止覆盖已有零件或证据文件。

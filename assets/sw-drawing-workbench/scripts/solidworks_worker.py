@@ -17,7 +17,7 @@ from swwb_core.worker_protocol import (
 )
 
 MAX_LOG_CHARS = 32 * 1024
-SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part"))
+SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part", "validate_assembly_quality"))
 
 
 def _response(request_id, status, result=None, error=None):
@@ -121,6 +121,44 @@ def _validate_build_payload(payload):
                 or os.path.splitext(component_path)[1].lower() != ".sldprt"):
             raise ValueError("Every assembly component must be an existing .SLDPRT file")
     return recipe_path, output_path, roots, approval, context, assembly_contract
+
+
+def _validate_assembly_quality_payload(payload):
+    approval = payload.get("approval")
+    if not isinstance(approval, dict) or approval.get("approved") is not True:
+        raise ValueError("A positive workflow approval record is required")
+    for key in ("approval_ref", "reviewer", "plan_fingerprint"):
+        if not isinstance(approval.get(key), str) or not approval[key].strip():
+            raise ValueError("Approval field is required: " + key)
+    context = payload.get("workflow_context")
+    if not isinstance(context, dict):
+        raise ValueError("Database-bound workflow_context is required")
+    for key in ("run_id", "task_id", "attempt_id", "worker_id", "input_fingerprint"):
+        if not isinstance(context.get(key), str) or not context[key].strip():
+            raise ValueError("Workflow context field is required: " + key)
+    if (isinstance(context.get("attempt_number"), bool)
+            or not isinstance(context.get("attempt_number"), int)
+            or context["attempt_number"] < 1):
+        raise ValueError("workflow_context.attempt_number must be a positive integer")
+    roots = payload.get("allowed_roots")
+    if not isinstance(roots, list) or not roots:
+        raise ValueError("allowed_roots must be a non-empty list")
+    assembly_path = _path_in_roots(payload.get("assembly_path"), roots, True)
+    if (not os.path.isfile(assembly_path) or os.path.getsize(assembly_path) <= 0
+            or os.path.splitext(assembly_path)[1].lower() != ".sldasm"):
+        raise ValueError("assembly_path must be a non-empty existing .SLDASM file")
+    report_path = payload.get("report_path")
+    if not isinstance(report_path, str) or not report_path.strip():
+        raise ValueError("report_path is required")
+    report_path = os.path.abspath(report_path)
+    _path_in_roots(os.path.dirname(report_path), roots, False)
+    if os.path.splitext(report_path)[1].lower() != ".json":
+        raise ValueError("report_path must end in .json")
+    if os.path.normcase(os.path.realpath(report_path)) == os.path.normcase(os.path.realpath(assembly_path)):
+        raise ValueError("Quality report cannot overwrite the assembly")
+    if os.path.exists(report_path):
+        raise ValueError("Refusing to overwrite an existing assembly quality report")
+    return assembly_path, report_path, roots, approval, context
 
 
 def _validate_feature_graph_payload(payload):
@@ -266,6 +304,50 @@ def _sha256_file(path):
     return "sha256:" + digest.hexdigest()
 
 
+def _run_assembly_quality(payload):
+    assembly_path, report_path, roots, approval, context = _validate_assembly_quality_payload(payload)
+    if os.name != "nt":
+        return "BLOCKED", {}, {
+            "code": "SOLIDWORKS_WINDOWS_REQUIRED",
+            "message": "SolidWorks COM execution is supported only on Windows",
+        }
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import comtypes
+    comtypes.CoInitialize()
+    captured = io.StringIO()
+    try:
+        import assembly_quality_executor
+        with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(captured):
+            result = assembly_quality_executor.validate_saved_assembly(
+                assembly_path, report_path,
+            )
+        if not os.path.isfile(report_path) or os.path.getsize(report_path) <= 0:
+            return "FAILED", {"quality": result}, {
+                "code": "ASSEMBLY_QUALITY_REPORT_MISSING",
+                "message": "Quality executor did not persist its report",
+            }
+        result["artifact"] = {
+            "report_path": report_path,
+            "sha256": _sha256_file(report_path),
+            "size_bytes": os.path.getsize(report_path),
+            "document_type": "JSON",
+            "assembly_path": assembly_path,
+            "approval_ref": approval["approval_ref"],
+            "reviewer": approval["reviewer"],
+            "plan_fingerprint": approval["plan_fingerprint"],
+            "workflow_context": context,
+        }
+        result["log_tail"] = captured.getvalue()[-MAX_LOG_CHARS:]
+        return "SUCCEEDED", result, None
+    finally:
+        try:
+            comtypes.CoUninitialize()
+        except Exception:
+            pass
+
+
 def _run_probe():
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
@@ -360,6 +442,8 @@ def dispatch(request):
             status, result, error = _run_assembly_recipe(request["payload"])
         elif operation == "build_feature_graph_part":
             status, result, error = _run_feature_graph_part(request["payload"])
+        elif operation == "validate_assembly_quality":
+            status, result, error = _run_assembly_quality(request["payload"])
         else:
             status, result, error = "BLOCKED", {}, {
                 "code": "WORKER_OPERATION_UNSUPPORTED",
