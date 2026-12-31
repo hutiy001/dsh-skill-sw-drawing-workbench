@@ -10,6 +10,7 @@ if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
 from swwb_core.errors import ErrorCategory, WorkbenchError
+from swwb_core.error_codes import ErrorCode, is_known_error_code
 from swwb_core.legacy import LegacyScriptAdapter
 from swwb_core.protocol import (
     ExecutionStatus, ModuleContext, ModuleResult, WorkbenchModule, stable_fingerprint
@@ -58,6 +59,11 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(result.status, ExecutionStatus.FAILED)
         self.assertEqual(result.errors[0]["code"], "DEPENDENCY_MISSING")
         self.assertTrue(result.errors[0]["retryable"])
+
+    def test_central_error_code_catalogue(self):
+        self.assertTrue(is_known_error_code(ErrorCode.INPUT_INVALID))
+        self.assertTrue(is_known_error_code("LEGACY_SCRIPT_NOT_ALLOWED"))
+        self.assertFalse(is_known_error_code("MADE_UP_CODE"))
 
     def test_stable_fingerprint_order_independent(self):
         self.assertEqual(stable_fingerprint({"a": 1, "b": 2}),
