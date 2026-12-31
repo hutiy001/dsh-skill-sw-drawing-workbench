@@ -202,10 +202,6 @@ class FeatureGraphValidator(object):
             elif geometry is not None:
                 _fail("FEATURE_GRAPH_GEOMETRY_NOT_ALLOWED",
                       "geometry is only valid on sketch_profile nodes in G2", path + ".geometry")
-            if operation in ("extrude", "cut_extrude"):
-                if not any(dep in ids for dep in (raw.get("depends_on") or [])):
-                    _fail("FEATURE_GRAPH_FEATURE_DEPENDENCY_REQUIRED",
-                          operation + " must depend on a preceding feature node", path + ".depends_on")
             deps = raw.get("depends_on", [])
             if not isinstance(deps, list) or any(not isinstance(x, str) for x in deps):
                 _fail("FEATURE_GRAPH_DEPENDENCIES_INVALID", "depends_on must be a list of node IDs", path)
