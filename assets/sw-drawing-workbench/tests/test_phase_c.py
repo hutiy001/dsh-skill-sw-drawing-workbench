@@ -13,6 +13,7 @@ if SCRIPTS not in sys.path:
 from swwb_core import AssetLibrary, EvidenceBus, ProjectManager, WorkbenchStore
 from swwb_core.errors import WorkbenchError
 from swwb_core.schema_registry import SchemaRegistry
+from swwb_core.protocol import stable_fingerprint
 
 
 class PhaseCTests(unittest.TestCase):
@@ -65,6 +66,13 @@ class PhaseCTests(unittest.TestCase):
         )
 
     def verify_asset(self, asset_id, license_evidence_id, validation_evidence_id):
+        asset = self.store.get_row("assets", "asset_id", asset_id)
+        files = self.store.connection.execute(
+            "SELECT file_id,content_hash FROM physical_files "
+            "WHERE asset_revision_id=? AND status='ACTIVE' ORDER BY file_id",
+            (asset["current_revision_id"],),
+        ).fetchall()
+        file_hashes = {row["file_id"]: row["content_hash"] for row in files}
         self.record_pass(
             license_evidence_id, "asset-license-review:" + asset_id,
             {"asset_id": asset_id, "license_ref": "LIC-TEST-" + asset_id,
@@ -72,7 +80,8 @@ class PhaseCTests(unittest.TestCase):
         )
         self.record_pass(
             validation_evidence_id, "asset-validation:geometry",
-            {"asset_id": asset_id, "geometry_valid": True},
+            {"asset_id": asset_id, "asset_revision_id": asset["current_revision_id"],
+             "physical_file_hashes": file_hashes, "geometry_valid": True},
         )
         return self.library.verify_asset(
             asset_id, license_evidence_id, [validation_evidence_id]
@@ -157,7 +166,8 @@ class PhaseCTests(unittest.TestCase):
         self.assertNotEqual(geometry["fingerprint_value"], interface["fingerprint_value"])
         self.record_pass(
             "EVD-FP", "asset-fingerprint:FP-GEO",
-            {"fingerprint_id": "FP-GEO", "measured": True},
+            {"fingerprint_id": "FP-GEO", "fingerprint_value": geometry["fingerprint_value"],
+             "measured": True},
         )
         verified = self.library.verify_fingerprint("FP-GEO", "EVD-FP")
         self.assertEqual(verified["status"], "VERIFIED")
@@ -288,8 +298,12 @@ class PhaseCTests(unittest.TestCase):
             component_a["asset_revision_id"]: child_a_rev["asset_revision_id"],
             component_b["asset_revision_id"]: child_b_rev["asset_revision_id"],
         }
+        map_fingerprint = stable_fingerprint(reference_map)
         self.record_pass("EVD-REBIND", "asset-reference-rebind",
-                         {"derivation_id": "DER-001", "references_rebound": True})
+                         {"derivation_id": "DER-001",
+                          "child_asset_revision_id": plan["child_asset_revision_id"],
+                          "reference_map_fingerprint": map_fingerprint,
+                          "references_rebound": True})
         with self.assertRaises(WorkbenchError):
             self.library.record_derivation_mapping(
                 "DER-001", {parent_revision["asset_revision_id"]:
@@ -297,7 +311,10 @@ class PhaseCTests(unittest.TestCase):
             )
         self.library.record_derivation_mapping("DER-001", reference_map, "EVD-REBIND")
         self.record_pass("EVD-DERIVE-VALID", "asset-derivation-validation",
-                         {"derivation_id": "DER-001", "geometry_valid": True})
+                         {"derivation_id": "DER-001",
+                          "child_asset_revision_id": plan["child_asset_revision_id"],
+                          "reference_map_fingerprint": map_fingerprint,
+                          "geometry_valid": True})
         completed = self.library.complete_derivation("DER-001", ["EVD-DERIVE-VALID"])
         self.assertEqual(completed["status"], "COMPLETE")
         self.assertEqual(
@@ -325,17 +342,19 @@ class PhaseCTests(unittest.TestCase):
         self.library.register_physical_file(
             "FILE-CHILD-SOURCE-CHANGE", plan["child_asset_revision_id"], child_file,
         )
+        source_map = {parent_revision["asset_revision_id"]: plan["child_asset_revision_id"]}
         self.record_pass(
             "EVD-REBIND-SOURCE-CHANGE", "asset-reference-rebind",
-            {"derivation_id": "DER-SOURCE-CHANGE", "references_rebound": True},
+            {"derivation_id": "DER-SOURCE-CHANGE",
+             "child_asset_revision_id": plan["child_asset_revision_id"],
+             "reference_map_fingerprint": stable_fingerprint(source_map),
+             "references_rebound": True},
         )
         with open(os.path.join(self.root, "source-change.step"), "wb") as handle:
             handle.write(b"source-v2")
         with self.assertRaises(WorkbenchError):
             self.library.record_derivation_mapping(
-                "DER-SOURCE-CHANGE",
-                {parent_revision["asset_revision_id"]: plan["child_asset_revision_id"]},
-                "EVD-REBIND-SOURCE-CHANGE",
+                "DER-SOURCE-CHANGE", source_map, "EVD-REBIND-SOURCE-CHANGE",
             )
 
     def test_asset_library_cli_migration_is_opt_in_and_backed_up(self):
