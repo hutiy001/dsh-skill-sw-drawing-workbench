@@ -42,10 +42,15 @@ def _safe_child(root, filename):
 
 
 class CADDownloadManager:
-    def __init__(self, store, quarantine_root, transport=None, max_bytes=250 * 1024 * 1024):
+    def __init__(self, store, quarantine_root, transport=None, max_bytes=250 * 1024 * 1024,
+                 approved_redirect_hosts=None):
         self.store = store
         self.quarantine_root = os.path.realpath(os.path.abspath(quarantine_root))
         self.transport = transport
+        self.approved_redirect_hosts = {
+            str(host).strip().lower().rstrip(".")
+            for host in (approved_redirect_hosts or [])
+        }
         self.max_bytes = int(max_bytes)
         if self.max_bytes <= 0:
             raise WorkbenchError("DOWNLOAD_LIMIT_INVALID", "max_bytes must be positive",
@@ -103,10 +108,7 @@ class CADDownloadManager:
                                                 "final_url")
         source_host = urlsplit(source_url).hostname.lower()
         final_host = urlsplit(final_url).hostname.lower()
-        allowed_hosts = set(json.loads(candidate["metadata_json"] or "{}").get(
-            "allowed_redirect_hosts", []
-        ))
-        if final_host != source_host and final_host not in allowed_hosts:
+        if final_host != source_host and final_host not in self.approved_redirect_hosts:
             raise WorkbenchError("DOWNLOAD_REDIRECT_HOST_FORBIDDEN",
                                  "Download redirected to an unapproved host",
                                  category=ErrorCategory.SECURITY,
