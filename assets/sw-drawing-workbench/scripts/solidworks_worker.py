@@ -60,6 +60,16 @@ def _validate_build_payload(payload):
     for key in ("approval_ref", "reviewer", "plan_fingerprint"):
         if not isinstance(approval.get(key), str) or not approval[key].strip():
             raise ValueError("Approval field is required: " + key)
+    context = payload.get("workflow_context")
+    if not isinstance(context, dict):
+        raise ValueError("Database-bound workflow_context is required")
+    for key in ("run_id", "task_id", "attempt_id", "worker_id", "input_fingerprint"):
+        if not isinstance(context.get(key), str) or not context[key].strip():
+            raise ValueError("Workflow context field is required: " + key)
+    if (isinstance(context.get("attempt_number"), bool)
+            or not isinstance(context.get("attempt_number"), int)
+            or context["attempt_number"] < 1):
+        raise ValueError("workflow_context.attempt_number must be a positive integer")
     roots = payload.get("allowed_roots")
     if not isinstance(roots, list) or not roots:
         raise ValueError("allowed_roots must be a non-empty list")
@@ -86,7 +96,7 @@ def _validate_build_payload(payload):
         if not isinstance(component, dict) or not component.get("path"):
             raise ValueError("Every assembly component requires a source path")
         _path_in_roots(component["path"], roots, True)
-    return recipe_path, output_path, roots, approval
+    return recipe_path, output_path, roots, approval, context
 
 
 def _sha256_file(path):
@@ -113,7 +123,7 @@ def _run_probe():
 
 
 def _run_assembly_recipe(payload):
-    recipe_path, output_path, roots, approval = _validate_build_payload(payload)
+    recipe_path, output_path, roots, approval, context = _validate_build_payload(payload)
     if os.name != "nt":
         return "BLOCKED", {}, {
             "code": "SOLIDWORKS_WINDOWS_REQUIRED",
@@ -160,6 +170,7 @@ def _run_assembly_recipe(payload):
             "approval_ref": approval["approval_ref"],
             "reviewer": approval["reviewer"],
             "plan_fingerprint": approval["plan_fingerprint"],
+            "workflow_context": context,
         }
         return "SUCCEEDED", {
             "artifact": artifact, "builder_summary": summary,
