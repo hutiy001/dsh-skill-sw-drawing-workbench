@@ -62,7 +62,7 @@ class AssemblyRecipeValidationTests(unittest.TestCase):
             result = validate_assembly_recipe(recipe(root), [root], require_files=True)
             self.assertEqual(result["component_count"], 2)
             self.assertEqual(result["mates_count"], 1)
-            self.assertIn("exactly_one_fixed_base", result["native_validation_scope"])
+            self.assertIn("fixed_base", result["native_validation_scope"])
 
     def test_unsupported_native_mate_type_rejected(self):
         with tempfile.TemporaryDirectory() as root:
