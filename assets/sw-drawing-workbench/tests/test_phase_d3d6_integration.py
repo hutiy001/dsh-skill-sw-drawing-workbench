@@ -123,13 +123,15 @@ class SourceBaselineSecurityTests(unittest.TestCase):
 class CliCompatibilityTests(unittest.TestCase):
     def test_existing_catalog_command_remains_available(self):
         script = os.path.join(SCRIPTS, "part_intelligence.py")
-        result = subprocess.run(
-            [sys.executable, script, "catalog"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            universal_newlines=True, timeout=30,
-        )
+        with tempfile.TemporaryFile() as output:
+            result = subprocess.run(
+                [sys.executable, script, "catalog"],
+                stdout=output, stderr=subprocess.PIPE, timeout=30,
+            )
+            output.seek(0)
+            stdout_text = output.read().decode("utf-8")
         self.assertEqual(result.returncode, 0, msg=result.stderr)
-        self.assertIsInstance(json.loads(result.stdout), (dict, list))
+        self.assertIsInstance(json.loads(stdout_text), (dict, list))
 
 
 if __name__ == "__main__":
