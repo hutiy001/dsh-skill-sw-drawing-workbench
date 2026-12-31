@@ -404,12 +404,15 @@ class AssetLibrary:
             root_id, exclude_dirs=exclude_dirs, persist=False,
         )
         if current_preview["manifest_fingerprint"] != approved_preview.get("manifest_fingerprint"):
+            refreshed_preview = self.preview_library_scan(
+                root_id, exclude_dirs=exclude_dirs, persist=True,
+            )
             raise WorkbenchError(
                 "ASSET_SCAN_PREVIEW_STALE",
                 "The library changed after preview. Review the new preview before confirming.",
                 category=ErrorCategory.VALIDATION,
                 details={"previous_preview_id": preview_id,
-                         "new_preview": current_preview},
+                         "new_preview": refreshed_preview},
             )
         preview = approved_preview
         with self.store.transaction():
