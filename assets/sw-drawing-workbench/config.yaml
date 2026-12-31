@@ -78,7 +78,7 @@ asset_library:
     require_explicit_confirmation: true
     hash_on_first_import: true
     compare_size_and_mtime_before_rehash: true
-    excluded_directories: [".git", ".svn", "__pycache__", "node_modules", "_archive", "_deprecated_fork", "quarantine", "state"]
+    excluded_directories: [".git", ".svn", "__pycache__", "node_modules", "_archive", "_deprecated_fork", "quarantine"]
     skip_symlinks: true
     missing_file_policy: "mark_missing_keep_record"
   allowed_roots: []          # 仅兼容显式部署配置；交互注册的根目录持久化在 SQLite
