@@ -50,6 +50,13 @@ runtime:
     - pillow           # 仅图像/照片输入路线需要（DPI 估算 / 尺寸 OCR）
     - build123d        # 仅零件锻造路线需要（partforge.py 硬依赖，步骤 2.5）
 
+storage:
+  backend: "sqlite"
+  database: "state/workbench.sqlite3"
+  journal_mode: "WAL"
+  busy_timeout_ms: 30000
+  project_scoped: true
+
 paths:
   run_root: "C:/cad/run"
   quarantine: "C:/cad/run/quarantine"
