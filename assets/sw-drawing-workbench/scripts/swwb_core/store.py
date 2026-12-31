@@ -222,6 +222,20 @@ class WorkbenchStore:
                 CREATE INDEX IF NOT EXISTS idx_online_download_candidate
                     ON online_model_downloads(candidate_id, created_at);
 
+                CREATE TABLE IF NOT EXISTS step_geometry_analyses (
+                    analysis_id TEXT PRIMARY KEY,
+                    download_id TEXT NOT NULL REFERENCES online_model_downloads(download_id),
+                    content_hash TEXT NOT NULL,
+                    backend_id TEXT NOT NULL,
+                    geometry_status TEXT NOT NULL CHECK(geometry_status IN
+                        ('GEOMETRY_VALID','GEOMETRY_INVALID')),
+                    unit TEXT NOT NULL CHECK(unit = 'MM'),
+                    metrics_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_step_geometry_download
+                    ON step_geometry_analyses(download_id, created_at);
+
                 CREATE TABLE IF NOT EXISTS asset_revisions (
                     asset_revision_id TEXT PRIMARY KEY,
                     asset_id TEXT NOT NULL REFERENCES assets(asset_id),
