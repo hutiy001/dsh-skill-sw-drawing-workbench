@@ -8,7 +8,7 @@ from __future__ import absolute_import
 
 import datetime
 
-from .worker_protocol import create_worker_request
+from .worker_protocol import WorkerProtocolError, create_worker_request
 from .worker_supervisor import WorkerSupervisorError
 
 
@@ -65,7 +65,7 @@ class WorkflowWorkerAdapter(object):
             }
 
         approval = None
-        if claim.get("approval_required"):
+        if task_plan.get("approval_required"):
             approval = self.store.connection.execute(
                 "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
                 "AND attempt_number=? AND decision='APPROVED' AND plan_fingerprint=? "
@@ -109,7 +109,7 @@ class WorkflowWorkerAdapter(object):
                 expected_operation, payload, timeout_ms=timeout_ms,
             )
             transport = self.supervisor.execute(request, timeout_seconds)
-        except WorkerSupervisorError as exc:
+        except (WorkerSupervisorError, WorkerProtocolError) as exc:
             return {
                 "transport_state": "NOT_STARTED", "outcome_unknown": False,
                 "workflow": self._fail_claim(
