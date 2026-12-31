@@ -38,9 +38,12 @@ class EvidenceBus:
             subject_hash = subject["content_hash"]
         refs = list(input_refs or [])
         for ref in refs:
-            if not self.graph._node_exists(ref):
+            upstream = (self.store.get_row("artifacts", "artifact_id", ref)
+                        or self.store.get_row("evidence", "evidence_id", ref))
+            if not upstream or upstream["project_id"] != project_id:
                 raise WorkbenchError("EVIDENCE_INPUT_REF_INVALID",
-                                     "Evidence input reference is not registered: " + str(ref),
+                                     "Evidence input reference is missing or belongs to another project: "
+                                     + str(ref),
                                      category=ErrorCategory.INPUT)
         now = utc_now()
         with self.store.transaction():
