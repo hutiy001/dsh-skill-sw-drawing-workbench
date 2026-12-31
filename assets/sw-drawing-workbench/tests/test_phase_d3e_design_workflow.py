@@ -43,6 +43,12 @@ class DesignInputGateTests(unittest.TestCase):
         with self.assertRaises(DesignWorkflowError):
             DesignWorkflowPlanner().plan(request)
 
+    def test_requirement_without_stable_id_and_text_is_rejected(self):
+        request = base_request()
+        request["design_input"]["requirements"] = [{"text": "load"}]
+        with self.assertRaises(DesignWorkflowError):
+            DesignWorkflowPlanner().plan(request)
+
     def test_duplicate_component_ids_are_rejected(self):
         request = base_request()
         request["components"].append(dict(request["components"][0]))
@@ -99,6 +105,10 @@ class RouteSelectionTests(unittest.TestCase):
         route = next(item["route"] for item in result["components"]
                      if item["component_id"] == "base")
         self.assertEqual(route, "FEATURE_GRAPH_BUILD")
+        component = next(item for item in result["components"]
+                         if item["component_id"] == "base")
+        self.assertEqual(component["feature_graph_plan"]["execution_state"], "PLAN_ONLY")
+        self.assertEqual(component["feature_graph_plan"]["steps"][0]["node_id"], "sketch")
 
     def test_invalid_feature_graph_fails_closed(self):
         request = base_request()
@@ -120,7 +130,10 @@ class RouteSelectionTests(unittest.TestCase):
         self.assertEqual(component["source_asset_revision_id"], "A-1-R2")
         kinds = [item["kind"] for item in result["tasks"]
                  if item["component_id"] == "base"]
-        self.assertEqual(kinds, ["COPY_SOURCE_TO_PROJECT", "VALIDATE_INTERFACES_AND_GEOMETRY"])
+        self.assertEqual(kinds, [
+            "COPY_SOURCE_TO_PROJECT", "VALIDATE_INTERFACES_AND_GEOMETRY",
+            "REGISTER_PROJECT_REFERENCE",
+        ])
 
     def test_unverified_candidate_requires_review_before_adaptation(self):
         request = base_request()
@@ -133,6 +146,8 @@ class RouteSelectionTests(unittest.TestCase):
                  if item["component_id"] == "base"]
         self.assertEqual(kinds[0], "REVIEW_SOURCE_LICENSE_AND_ENGINEERING")
         self.assertEqual(kinds[1], "COPY_SOURCE_TO_PROJECT")
+        self.assertIn("ENGINEERING_ACCEPTANCE_REVIEW", kinds)
+        self.assertEqual(kinds[-1], "REGISTER_ASSET_UNVERIFIED")
 
     def test_plan_is_deterministic_and_never_auto_executes(self):
         planner = DesignWorkflowPlanner()
