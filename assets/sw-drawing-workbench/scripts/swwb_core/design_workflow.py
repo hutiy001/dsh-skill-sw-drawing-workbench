@@ -120,12 +120,16 @@ class DesignWorkflowPlanner(object):
         graph = component.get("feature_graph")
         if graph is not None:
             try:
-                self.graph_validator.validate(graph)
+                validated_graph = self.graph_validator.validate(graph)
             except FeatureGraphError as exc:
                 _fail("DESIGN_FEATURE_GRAPH_INVALID",
                       "Component Feature Graph is invalid: " + str(exc),
                       "components." + component["component_id"] + ".feature_graph")
             if component.get("native_execution"):
+                if not validated_graph["graph"].get("acceptance_criteria"):
+                    _fail("DESIGN_GEOMETRY_ACCEPTANCE_REQUIRED",
+                          "Native Feature Graph execution requires explicit acceptance_criteria",
+                          "components." + component["component_id"] + ".feature_graph.acceptance_criteria")
                 return "FEATURE_GRAPH_BUILD", None, [
                     ("VALIDATE_FEATURE_GRAPH", "Validate the approved Feature Graph", False),
                     ("REVIEW_MODELING_PLAN", "Review ordered features, dimensions and dependencies", True),
@@ -295,7 +299,8 @@ class DesignWorkflowPlanner(object):
                     native = component["native_execution"]
                     task["worker_request"] = {
                         "operation": "build_feature_graph_part",
-                        "payload": copy.deepcopy(native),
+                        "payload": dict(copy.deepcopy(native),
+                                        require_geometry_validation=True),
                     }
                 tasks.append(task)
                 previous.append(task_id)
