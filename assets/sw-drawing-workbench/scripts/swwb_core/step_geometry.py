@@ -8,6 +8,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
+import sys
 import uuid
 
 from .errors import ErrorCategory, WorkbenchError
@@ -32,69 +34,64 @@ def _inside(root, path):
 
 
 class CadQuerySTEPBackend:
-    """Real STEP parser backed by CadQuery and its OpenCascade (OCP) kernel."""
+    """Run CadQuery/OpenCascade in a separate, timeout-controlled Python process."""
 
-    backend_id = "cadquery-opencascade"
+    backend_id = "cadquery-opencascade-worker"
 
-    def __init__(self, cadquery_module=None):
-        self._cq = cadquery_module
+    def __init__(self, timeout_seconds=120, worker_path=None):
+        self.timeout_seconds = max(1, int(timeout_seconds))
+        self.worker_path = os.path.realpath(worker_path or os.path.join(
+            os.path.dirname(os.path.dirname(__file__)), "step_geometry_worker.py"
+        ))
 
     def analyze(self, path, unit="MM"):
-        cq = self._cq
-        if cq is None:
-            try:
-                import cadquery as cq
-            except ImportError:
+        if not os.path.isfile(self.worker_path):
+            raise WorkbenchError("STEP_GEOMETRY_WORKER_MISSING",
+                                 "STEP geometry worker script is missing",
+                                 category=ErrorCategory.DEPENDENCY)
+        command = [sys.executable, "-I", self.worker_path,
+                   os.path.realpath(path), unit]
+        try:
+            completed = subprocess.run(
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, timeout=self.timeout_seconds,
+                universal_newlines=True, cwd=os.path.dirname(os.path.realpath(path)),
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise WorkbenchError("STEP_GEOMETRY_TIMEOUT",
+                                 "STEP parser exceeded the configured worker timeout",
+                                 category=ErrorCategory.EXECUTION, retryable=True,
+                                 details={"timeout_seconds": self.timeout_seconds})
+        except OSError as exc:
+            raise WorkbenchError("STEP_GEOMETRY_WORKER_START_FAILED", str(exc),
+                                 category=ErrorCategory.DEPENDENCY)
+        if len(completed.stdout or "") > 2 * 1024 * 1024:
+            raise WorkbenchError("STEP_GEOMETRY_WORKER_OUTPUT_TOO_LARGE",
+                                 "STEP parser worker output exceeded the limit",
+                                 category=ErrorCategory.SECURITY)
+        try:
+            response = json.loads(completed.stdout or "{}")
+        except ValueError:
+            raise WorkbenchError("STEP_GEOMETRY_WORKER_PROTOCOL_INVALID",
+                                 "STEP parser worker did not return valid JSON",
+                                 category=ErrorCategory.VALIDATION,
+                                 details={"returncode": completed.returncode,
+                                          "stderr_tail": (completed.stderr or "")[-2000:]})
+        if completed.returncode != 0 or not response.get("ok"):
+            message = str(response.get("message") or "CadQuery/OCP worker failed")
+            if "No module named 'cadquery'" in message or "ModuleNotFoundError" in message:
                 raise WorkbenchError(
                     "STEP_GEOMETRY_DEPENDENCY_MISSING",
-                    "STEP geometry analysis requires optional CadQuery/OCP. Install a supported "
-                    "CadQuery build in the workbench Python environment.",
+                    "STEP geometry analysis requires optional CadQuery/OCP. Install it in "
+                    "the workbench Python environment.",
                     category=ErrorCategory.DEPENDENCY,
                 )
-        try:
-            workplane = cq.importers.importStep(path, unit=unit)
-            values = workplane.vals()
-            if not values:
-                raise ValueError("STEP reader returned no top-level shapes")
-            shape = values[0] if len(values) == 1 else workplane.val()
-            bbox = shape.BoundingBox()
-            center = shape.Center()
-            solids = shape.Solids()
-            faces = shape.Faces()
-            edges = shape.Edges()
-            vertices = shape.Vertices()
-            is_valid = bool(shape.isValid())
-            return {
-                "geometry_status": "GEOMETRY_VALID" if is_valid else "GEOMETRY_INVALID",
-                "shape_type": str(shape.ShapeType()),
-                "is_valid": is_valid,
-                "unit": unit,
-                "bbox_mm": {
-                    "x": float(bbox.xlen), "y": float(bbox.ylen), "z": float(bbox.zlen),
-                    "xmin": float(bbox.xmin), "ymin": float(bbox.ymin), "zmin": float(bbox.zmin),
-                    "xmax": float(bbox.xmax), "ymax": float(bbox.ymax), "zmax": float(bbox.zmax),
-                },
-                "volume_mm3": float(shape.Volume()),
-                "surface_area_mm2": float(shape.Area()),
-                "center_of_mass_mm": {
-                    "x": float(center.x), "y": float(center.y), "z": float(center.z),
-                },
-                "topology": {
-                    "solid_count": len(solids), "face_count": len(faces),
-                    "edge_count": len(edges), "vertex_count": len(vertices),
-                },
-                "kernel": {
-                    "name": "OpenCascade via CadQuery",
-                    "cadquery_version": str(getattr(cq, "__version__", "unknown")),
-                },
-                "warnings": [] if is_valid else ["OpenCascade reports an invalid shape."],
-            }
-        except WorkbenchError:
-            raise
-        except Exception as exc:
-            raise WorkbenchError("STEP_GEOMETRY_PARSE_FAILED",
-                                 "OpenCascade could not analyze STEP geometry: " + str(exc),
-                                 category=ErrorCategory.VALIDATION)
+            raise WorkbenchError("STEP_GEOMETRY_PARSE_FAILED", message,
+                                 category=ErrorCategory.VALIDATION,
+                                 details={"worker_returncode": completed.returncode,
+                                          "stderr_tail": (completed.stderr or "")[-2000:]})
+        return response["metrics"]
 
 
 class STEPGeometryAnalyzer:
