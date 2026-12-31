@@ -358,10 +358,18 @@ def verify_saved(sw, path, expect_components, expect_mates, log,
         clist = N.components(asm, doc=doc)
         ncomp = len(clist)
         nmate = count_mates(doc)
-        fixed = sum(1 for c in clist if N._prop(c, "IsFixed"))
-        ok = (ncomp == expect_components and nmate == expect_mates and fixed == 1)
-        log("SAVED_VERIFY comps=%d/%d mates=%d/%d fixed=%d/1 -> %s"
-            % (ncomp, expect_components, nmate, expect_mates, fixed,
+        fixed_components = [c for c in clist if N._prop(c, "IsFixed")]
+        fixed = len(fixed_components)
+        fixed_base = sum(
+            1 for comp in fixed_components
+            if expect_base_label is not None
+            and N.comp_base(N._prop(comp, "Name2")) == expect_base_label
+        )
+        base_ok = (fixed_base == 1) if expect_base_label is not None else (fixed == 1)
+        ok = (ncomp == expect_components and nmate == expect_mates
+              and fixed == 1 and base_ok)
+        log("SAVED_VERIFY comps=%d/%d mates=%d/%d fixed=%d/1 fixed_base=%d/1 -> %s"
+            % (ncomp, expect_components, nmate, expect_mates, fixed, fixed_base,
                "PASS" if ok else "MISMATCH"))
         if not ok:
             log("SAVED_VERIFY_DETAIL names=%s"
