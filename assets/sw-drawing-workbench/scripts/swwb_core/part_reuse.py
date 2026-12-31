@@ -279,13 +279,16 @@ class PartReuseService:
         else:
             decision = "GENERATE_NEW_PART"
             next_step = "PARTFORGE_IF_SUPPORTED_ELSE_FEATURE_GRAPH_MODELING"
-        return {
+        result = {
             "decision": decision,
             "target_name": str(target_name or "Unnamed Part"),
             "next_step": next_step,
             "candidate_count": len(candidates),
             "candidates": candidates,
-            "generation_requirements": {
+            "automatic_model_library_registration": "AFTER_GENERATION_AND_VALIDATION",
+        }
+        if decision == "GENERATE_NEW_PART":
+            result["generation_requirements"] = {
                 "target_geometry": target_geometry,
                 "target_interfaces": target_interfaces or {"interfaces": []},
                 "category": category or "",
@@ -293,9 +296,9 @@ class PartReuseService:
                 "required_model_detail_level": "L3",
                 "must_not_replace_real_parts_with_primitive_blocks": True,
                 "require_independent_validation": True,
-            } if decision == "GENERATE_NEW_PART" else None,
-            "automatic_model_library_registration": "AFTER_GENERATION_AND_VALIDATION",
-        }
+            }
+        return result
+
 
     def register_generated_part(self, name, category, file_path, manifest,
                                 geometry_profile=None, interface_profile=None,
