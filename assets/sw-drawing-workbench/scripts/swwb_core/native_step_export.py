@@ -4,6 +4,18 @@ from __future__ import absolute_import
 import hashlib
 import os
 
+def _inside_any_root(path, roots):
+    canonical = os.path.realpath(path)
+    for root in roots:
+        root = os.path.realpath(root)
+        try:
+            if os.path.commonpath([root, canonical]) == root:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 class NativeStepExportError(ValueError):
     def __init__(self, code, message):
         ValueError.__init__(self, message)
@@ -23,6 +35,13 @@ class NativeStepExportService(object):
             raise NativeStepExportError("STEP_EXPORT_UNITS_UNSUPPORTED", "Only explicit mm export is supported")
         if not os.path.isfile(request["source_path"]) or not os.path.isdir(request["output_dir"]):
             raise NativeStepExportError("STEP_EXPORT_PATH_INVALID", "Source or output directory is missing")
+        source_path = os.path.realpath(request["source_path"])
+        if not _inside_any_root(source_path, allowed_roots):
+            raise NativeStepExportError("STEP_EXPORT_SOURCE_PATH_FORBIDDEN",
+                                        "Source file is outside registered library roots")
+        if _sha256_file(source_path) != request["source_hash"]:
+            raise NativeStepExportError("STEP_EXPORT_SOURCE_HASH_MISMATCH",
+                                        "Source file hash does not match the requested baseline")
         output_dir = os.path.realpath(request["output_dir"])
         if not any(os.path.commonpath([os.path.realpath(root), output_dir]) ==
                    os.path.realpath(root) for root in allowed_roots):
@@ -36,7 +55,7 @@ class NativeStepExportService(object):
         return {
             "plan_version": "1.0", "source_revision_id": request["source_revision_id"],
             "source_file_id": request["source_file_id"],
-            "source_path": os.path.realpath(request["source_path"]),
+            "source_path": source_path,
             "source_hash": request["source_hash"],
             "configuration": request["configuration"], "units": "mm",
             "export_options": dict(request["export_options"]),
