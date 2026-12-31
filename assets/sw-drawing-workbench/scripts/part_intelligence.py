@@ -13,7 +13,7 @@ from swwb_core import (
     PartForgeGenerationService, PartReuseService, WorkbenchStore,
     FeatureGraphValidator, FeatureGraphPlanner, FeatureGraphSerializer,
     FeatureEditPlanner, NativeStepExportService,
-    EngineeringAcceptanceService, generate_fmea,
+    EngineeringAcceptanceService, generate_fmea, DesignWorkflowPlanner,
 )
 from partforge_catalog import classify_part, load_catalog
 
@@ -27,6 +27,20 @@ def default_database_path():
                 or os.path.join(os.path.expanduser("~"), ".sw-workbench"))
         base = os.path.abspath(os.path.expanduser(base))
     return os.path.join(base, "SWWorkbench", "state", "workbench.sqlite3")
+
+
+def _write_json(value, stream=None):
+    """Write UTF-8 JSON consistently to Windows consoles and redirected pipes."""
+    stream = stream or sys.stdout
+    payload = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    if not stream.isatty() and hasattr(stream, "buffer"):
+        stream.buffer.write(payload.encode("utf-8"))
+        stream.buffer.flush()
+        return
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    stream.write(payload)
+    stream.flush()
 
 
 def main(argv=None):
@@ -62,11 +76,14 @@ def main(argv=None):
     acceptance.add_argument("--request-json", required=True)
     fmea = sub.add_parser("fmea-generate", help="Generate an FMEA worksheet from a Feature Graph")
     fmea.add_argument("--request-json", required=True)
+    design_plan = sub.add_parser("design-plan", help="Create a reviewable multi-part design workflow plan")
+    design_plan.add_argument("--request-json", required=True)
+    design_plan.add_argument("--include-unverified-sources", action="store_true")
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("a command is required")
     if args.command == "catalog":
-        print(json.dumps(load_catalog(), ensure_ascii=False, indent=2, sort_keys=True))
+        _write_json(load_catalog())
         return 0
     if args.command == "classify":
         features = {}
@@ -74,7 +91,7 @@ def main(argv=None):
             with open(args.features_json, "r", encoding="utf-8") as handle:
                 features = json.load(handle)
         result = classify_part(args.name, args.category, features, limit=args.limit)
-        print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+        _write_json(result)
         return 0
     try:
         if args.command == "feature-graph":
@@ -85,7 +102,7 @@ def main(argv=None):
                 result = FeatureGraphValidator().validate(graph)
             else:
                 result = FeatureGraphPlanner().plan(graph, request.get("source_context", {}))
-            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            _write_json(result)
             return 0
         if args.command == "acceptance-evaluate":
             with open(args.request_json, "r", encoding="utf-8") as handle:
@@ -95,16 +112,16 @@ def main(argv=None):
                 request.get("evidence", []),
                 require_independent_reviewer=request.get("require_independent_reviewer", True),
             )
-            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            _write_json(result)
             return 0 if result["outcome"] == "ACCEPTED" else 2
         if args.command == "fmea-generate":
             with open(args.request_json, "r", encoding="utf-8") as handle:
                 request = json.load(handle)
             result = generate_fmea(request["graph"], request.get("risk_inputs"))
-            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            _write_json(result)
             return 0
         if args.command in ("index-geometry", "derive-native", "forge-native",
-                            "edit-features-plan", "export-step-plan"):
+                            "edit-features-plan", "export-step-plan", "design-plan"):
             store = WorkbenchStore(os.path.abspath(args.db))
             try:
                 library = AssetLibrary(store)
@@ -112,17 +129,37 @@ def main(argv=None):
                     service = GeometryFingerprintService(library)
                     formats = None if args.format == "BOTH" else [args.format]
                     result = service.index_pending(formats=formats, limit=args.limit)
-                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    _write_json(result)
                     return 0 if result["skipped"] == 0 else 2
                 with open(args.request_json, "r", encoding="utf-8") as handle:
                     request = json.load(handle)
+                if args.command == "design-plan":
+                    reuse_results = {}
+                    reuse_service = PartReuseService(library)
+                    for component in request.get("components", []):
+                        geometry = component.get("target_geometry") if isinstance(component, dict) else None
+                        required_geometry = ("bbox_mm", "volume_mm3", "surface_area_mm2",
+                                             "solid_count", "face_count")
+                        if (isinstance(component, dict)
+                                and isinstance(component.get("component_id"), str)
+                                and isinstance(geometry, dict)
+                                and all(key in geometry for key in required_geometry)):
+                            reuse_results[component["component_id"]] = reuse_service.decide(
+                                component.get("name", component["component_id"]), geometry,
+                                target_interfaces=component.get("target_interfaces"),
+                                category=component.get("category"),
+                                include_unverified=args.include_unverified_sources,
+                            )
+                    result = DesignWorkflowPlanner().plan(request, reuse_results)
+                    _write_json(result)
+                    return 0
                 if args.command == "edit-features-plan":
                     result = FeatureEditPlanner().plan(request, library.allowed_roots)
-                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    _write_json(result)
                     return 0
                 if args.command == "export-step-plan":
                     result = NativeStepExportService().plan(request, library.allowed_roots)
-                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    _write_json(result)
                     return 0
                 reuse = PartReuseService(library)
                 if args.command == "derive-native":
@@ -140,7 +177,7 @@ def main(argv=None):
                         category=request.get("category", "Unclassified"),
                         output_dir=request["output_dir"],
                     )
-                print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                _write_json(result)
                 return 0
             finally:
                 store.close()
@@ -159,7 +196,7 @@ def main(argv=None):
                 include_unverified=args.include_unverified,
                 limit=args.limit,
             )
-            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            _write_json(result)
             return 0
         finally:
             store.close()
@@ -167,7 +204,7 @@ def main(argv=None):
         payload = {"status": "failed", "error_type": type(exc).__name__, "message": str(exc)}
         if hasattr(exc, "to_dict"):
             payload["error"] = exc.to_dict()
-        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
+        _write_json(payload, sys.stderr)
         return 1
 
 

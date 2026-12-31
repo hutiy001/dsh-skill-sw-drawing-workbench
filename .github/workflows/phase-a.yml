@@ -10,6 +10,8 @@ on:
       - develop/v2.1-phase-d3b
       - develop/v2.1-phase-d3c
       - develop/v2.1-phase-d3d
+      - develop/v2.1-phase-d3e
+      - develop/v2.1-phase-d3f
   pull_request:
     branches:
       - main

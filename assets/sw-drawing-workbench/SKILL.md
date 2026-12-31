@@ -74,6 +74,13 @@ metadata:
 - 特征修改和 STEP 导出计划必须在执行前重新计算源文件 SHA-256，并确认源文件位于用户明确登记的模型库根目录；基线 Hash 不一致、源/输出路径越界、输出文件已存在或路径穿越一律失败关闭。
 - 参数修改的 expected_current 与 target 都必须落在批准的 min/max 范围内，单位必须显式且受支持；依赖 ID 必须是非空唯一字符串列表。
 - 所有 D3-D 规划输出都必须标记 PLAN_ONLY / MACHINE_VALIDATION_PENDING。离线测试不得声称 SolidWorks 2024 COM、特征重建、引用重绑定或 STEP 导出已在真机通过。正式安装后再执行机器验收。
+- D3-E 多零件设计编排先要求结构化设计输入处于 APPROVED 或 BASELINED，且每条需求具备稳定 ID 和明确文本；草稿设计输入不得进入建模计划。
+- 使用 `part_intelligence.py design-plan --request-json design.json` 生成可审查的多零件任务 DAG。只有目标几何档案完整时才检索本地模型库；相似度只是候选排序，不是互换性证明。
+- 复用路线必须先复制到项目工作区并完成接口/几何/公差验证；UNVERIFIED 源必须先完成许可证与工程审查。生成/派生资产登记后保持 UNVERIFIED。
+- 有效 Feature Graph 必须先输出确定性拓扑建模计划并由用户审查；没有图时先进入 AUTHOR_FEATURE_GRAPH，不得自动猜测缺失尺寸或特征。
+- 每个组件任务必须遵守上游组件依赖；任何 CAD 变更前必须取得明确批准。D3-E 计划只提供任务编排，不调用 SolidWorks，也不代表真机验证通过。
+- D3-E 详细设计与状态记录见 `docs/architecture/V2.1-phase-D3E-design-workflow.md`。
+
 
 **本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。资产索引默认存放在当前 Windows 用户的 LOCALAPPDATA\SWWorkbench\state\workbench.sqlite3（可通过 DSH_SW_WORKBENCH_HOME 覆盖），与原始模型库分离。
 >
