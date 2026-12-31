@@ -185,9 +185,9 @@ def execute_feature_graph(graph_path, output_path, part_template_path):
     if not os.path.isfile(part_template_path):
         raise NativeFeatureExecutionError("SOLIDWORKS_PART_TEMPLATE_NOT_FOUND",
                                           part_template_path)
-    if os.path.splitext(part_template_path)[1].lower() not in (".prtdot", ".sldprt"):
+    if os.path.splitext(part_template_path)[1].lower() != ".prtdot":
         raise NativeFeatureExecutionError("SOLIDWORKS_PART_TEMPLATE_INVALID",
-                                          "Part template must be .PRTDOT or .SLDPRT")
+                                          "Part template must be .PRTDOT")
     if os.path.splitext(output_path)[1].lower() != ".sldprt":
         raise NativeFeatureExecutionError("NATIVE_PART_OUTPUT_EXTENSION_INVALID",
                                           "Output must use .SLDPRT")
