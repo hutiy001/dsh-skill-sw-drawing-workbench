@@ -9,6 +9,10 @@ on:
       - main
       - develop/v2.0.1
 
+concurrency:
+  group: phase-a-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   core-and-bundle:
     runs-on: windows-latest
