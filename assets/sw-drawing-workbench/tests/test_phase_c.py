@@ -438,6 +438,10 @@ class PhaseCTests(unittest.TestCase):
         os.makedirs(second)
         root_a = self.library.register_library_root(first)
         root_b = self.library.register_library_root(second)
+        nested = os.path.join(first, "nested-library")
+        os.makedirs(nested)
+        with self.assertRaises(WorkbenchError):
+            self.library.register_library_root(nested)
         self.assertNotEqual(root_a["root_id"], root_b["root_id"])
         self.assertEqual(len(self.library.list_library_roots(include_disabled=False)), 2)
         disabled = self.library.set_library_root_enabled(root_a["root_id"], False)
