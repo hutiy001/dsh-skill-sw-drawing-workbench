@@ -81,7 +81,7 @@ def main(argv=None):
                     result = service.execute(
                         request["source_asset_revision_id"], request["source_file_id"],
                         request["output_dir"], request["output_name"],
-                        request["dimension_changes"],
+                        request["dimension_changes"], request["configuration_name"],
                     )
                 else:
                     service = PartForgeGenerationService(library, reuse)
