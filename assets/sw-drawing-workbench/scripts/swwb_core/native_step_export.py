@@ -52,13 +52,20 @@ class NativeStepExportService(object):
             raise NativeStepExportError("STEP_EXPORT_SOURCE_HASH_MISMATCH",
                                         "Source file hash does not match the requested baseline")
         output_dir = os.path.realpath(request["output_dir"])
-        if not any(os.path.commonpath([os.path.realpath(root), output_dir]) ==
-                   os.path.realpath(root) for root in allowed_roots):
+        if not _inside_any_root(output_dir, allowed_roots):
             raise NativeStepExportError("STEP_EXPORT_PATH_FORBIDDEN",
                                         "Output directory is outside registered roots")
-        if os.path.basename(request["output_name"]) != request["output_name"]:
+        if (request["output_name"] in ("", ".", "..")
+                or os.path.basename(request["output_name"]) != request["output_name"]
+                or "/" in request["output_name"] or "\\" in request["output_name"]):
             raise NativeStepExportError("STEP_EXPORT_NAME_INVALID", "Output name must be a plain filename")
-        output_path = os.path.join(output_dir, request["output_name"])
+        if not isinstance(request["export_options"], dict):
+            raise NativeStepExportError("STEP_EXPORT_OPTIONS_INVALID",
+                                        "export_options must be an explicit object")
+        output_path = os.path.realpath(os.path.join(output_dir, request["output_name"]))
+        if not _inside_any_root(output_path, allowed_roots):
+            raise NativeStepExportError("STEP_EXPORT_PATH_FORBIDDEN",
+                                        "Resolved output path is outside registered roots")
         if os.path.exists(output_path):
             raise NativeStepExportError("STEP_EXPORT_OUTPUT_EXISTS", "Refusing to overwrite existing output")
         return {
