@@ -10,10 +10,11 @@
 //
 // 退出码：0 全通过；1 有失败项。
 
-import { readFile, readdir, stat } from 'node:fs/promises'
+import { readFile, readdir, stat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { tmpdir } from 'node:os'
 
 const pkgDir = resolve(process.argv[2] ?? '.')
 const results = []
@@ -217,6 +218,59 @@ if (skillMd) {
   }
 } else {
   info('包内没有 SKILL.md', '若是纯功能插件可忽略')
+}
+
+// --- V2.0.1 core foundation and version coherence ---
+const coreRequired = [
+  'assets/sw-drawing-workbench/scripts/swwb_core/__init__.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/protocol.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/errors.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/error_codes.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/schema_registry.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/legacy.py',
+  'assets/sw-drawing-workbench/schemas/context.v1.json',
+  'assets/sw-drawing-workbench/schemas/module-result.v1.json',
+  'assets/sw-drawing-workbench/tests/test_core.py',
+]
+for (const rel of coreRequired) {
+  if (existsSync(join(pkgDir, rel))) ok('V2 core 文件存在', rel)
+  else bad('V2 core 文件缺失', rel)
+}
+
+try {
+  const configText = await readFile(join(pkgDir, 'assets/sw-drawing-workbench/config.yaml'), 'utf8')
+  const skillText = await readFile(join(pkgDir, 'assets/sw-drawing-workbench/SKILL.md'), 'utf8')
+  const configVersion = /^version:\s*["']?([^"'\r\n]+)["']?/m.exec(configText)?.[1]?.trim()
+  const skillVersion = /^  version:\s*["']?([^"'\r\n]+)["']?/m.exec(skillText)?.[1]?.trim()
+  if (manifest.version === '2.0.1' && configVersion === manifest.version && skillVersion === manifest.version) {
+    ok('package/config/SKILL 版本一致', manifest.version)
+  } else {
+    bad('package/config/SKILL 版本不一致',
+      `package=${manifest.version}, config=${configVersion}, skill=${skillVersion}`)
+  }
+} catch (error) {
+  bad('V2 版本一致性检查失败', error.message)
+}
+
+// --- 入口异常 frontmatter：无效文件必须受控降级，不得 TypeError 崩溃 ---
+try {
+  const tempRoot = await mkdtemp(join(tmpdir(), 'swwb-frontmatter-'))
+  const skillDir = join(tempRoot, 'sw-drawing-workbench')
+  await mkdir(skillDir, { recursive: true })
+  await writeFile(join(skillDir, 'SKILL.md'), 'this is not valid frontmatter\n', 'utf8')
+  const invalidProviders = []
+  mod.apply({
+    skills: { registerProvider: (fn) => invalidProviders.push(fn) },
+  }, { assetRoot: tempRoot })
+  const invalidList = await invalidProviders[0]({ invalidate() {} }).list({})
+  if (invalidList.candidates.length === 0 && invalidList.complete === true) {
+    ok('损坏 frontmatter 受控降级为空候选')
+  } else {
+    bad('损坏 frontmatter 未按预期降级', JSON.stringify(invalidList))
+  }
+  await rm(tempRoot, { recursive: true, force: true })
+} catch (error) {
+  bad('损坏 frontmatter 路径触发未处理异常', error.message)
 }
 
 function render() {
