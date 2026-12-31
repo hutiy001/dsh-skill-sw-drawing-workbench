@@ -74,6 +74,8 @@ def _validate_build_payload(payload):
     if not isinstance(roots, list) or not roots:
         raise ValueError("allowed_roots must be a non-empty list")
     recipe_path = _path_in_roots(payload.get("recipe_path"), roots, True)
+    if not os.path.isfile(recipe_path) or os.path.splitext(recipe_path)[1].lower() != ".json":
+        raise ValueError("recipe_path must be an existing JSON file")
     output_path = payload.get("output_path")
     if not isinstance(output_path, str) or not output_path.strip():
         raise ValueError("output_path is required")
@@ -88,14 +90,19 @@ def _validate_build_payload(payload):
     base = recipe.get("base") or {}
     if not base.get("path"):
         raise ValueError("Assembly recipe base.path is required")
-    _path_in_roots(base["path"], roots, True)
+    base_path = _path_in_roots(base["path"], roots, True)
+    if not os.path.isfile(base_path) or os.path.splitext(base_path)[1].lower() != ".sldprt":
+        raise ValueError("Assembly base must be an existing .SLDPRT file")
     components = recipe.get("components") or []
     if not isinstance(components, list):
         raise ValueError("Assembly recipe components must be a list")
     for component in components:
         if not isinstance(component, dict) or not component.get("path"):
             raise ValueError("Every assembly component requires a source path")
-        _path_in_roots(component["path"], roots, True)
+        component_path = _path_in_roots(component["path"], roots, True)
+        if (not os.path.isfile(component_path)
+                or os.path.splitext(component_path)[1].lower() != ".sldprt"):
+            raise ValueError("Every assembly component must be an existing .SLDPRT file")
     return recipe_path, output_path, roots, approval, context
 
 
