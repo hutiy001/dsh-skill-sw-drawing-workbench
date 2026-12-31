@@ -1,6 +1,7 @@
 """Phase C integration tests for the local CAD asset intelligence service."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -336,6 +337,35 @@ class PhaseCTests(unittest.TestCase):
                 {parent_revision["asset_revision_id"]: plan["child_asset_revision_id"]},
                 "EVD-REBIND-SOURCE-CHANGE",
             )
+
+    def test_asset_library_cli_migration_is_opt_in_and_backed_up(self):
+        legacy_root = os.path.join(self.root, "cli-legacy")
+        os.makedirs(legacy_root)
+        with open(os.path.join(legacy_root, "gear.step"), "wb") as handle:
+            handle.write(b"gear")
+        index_path = os.path.join(self.root, "cli-index.json")
+        with open(index_path, "w", encoding="utf-8") as handle:
+            json.dump({"items": [
+                {"category": "gear", "name": "gear", "rel_path": "gear.step"},
+            ]}, handle)
+        database = os.path.join(self.root, "cli-state", "asset-library.sqlite3")
+        cli = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts",
+                                           "asset_library.py"))
+        command = [
+            sys.executable, cli, "--db", database, "migrate-legacy",
+            "--index", index_path, "--source-root", legacy_root,
+        ]
+        first = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               universal_newlines=True, timeout=30)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(json.loads(first.stdout)["imported_assets"], 1)
+        second = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                universal_newlines=True, timeout=30)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        second_result = json.loads(second.stdout)
+        self.assertEqual(second_result["existing_assets"], 1)
+        self.assertTrue(second_result["backup"])
+        self.assertTrue(os.path.isfile(second_result["backup"]))
 
     def test_all_phase_c_schemas_are_registered_and_valid(self):
         schema_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "schemas"))
