@@ -87,6 +87,17 @@ metadata:
 - Worker 租约过期时，外部 CAD 操作结果视为未知：任务进入 NEEDS_RECONCILIATION，禁止自动重跑。必须由操作员提供证据引用并确认 SUCCEEDED / NOT_EXECUTED / FAILED 后才能继续。
 - 工作流事件按顺序追加保存，并镜像进入项目事件账本。离线执行引擎不代表 SolidWorks COM、建模、重建、导出或真机验收已经通过。
 - D3-F 详细设计与状态记录见 `docs/architecture/V2.1-phase-D3F-workflow-execution-engine.md`。
+- D3-G 的 COM 自动化必须运行在独立 Windows Worker 进程中；WorkflowEngine 和 WorkerSupervisor 不得导入或直接调用 COM。
+- 使用 `part_intelligence.py worker probe` 检查 SolidWorks 主机依赖；诊断进程只检查，不执行 CAD 修改。
+- CAD Worker 使用版本化 UTF-8 JSON 单行协议，消息最大 1 MiB，禁止 shell 拼接命令；每个 CAD 执行尝试使用独立进程。
+- 只有数据库中与当前 run/task/attempt/plan fingerprint 匹配的 APPROVED 记录才能由 WorkflowWorkerAdapter 转交给 Worker；不得信任请求文件中手工填写的 approval=true。
+- D3-G 当前只注册 `BUILD_ASSEMBLY_RECIPE` 任务，委托既有 `build_assembly.py` / `sw_native.py` 原生 COM 实现；其他任务类型必须失败关闭，不得把 Feature Graph 操作猜测映射成类似命令。
+- 通过 `workflow dispatch-claimed` 执行前，必须先完成 D3-F claim；必须传入当前 attempt ID 和 lease token。成功回报必须同时满足原生构建器成功、saved_verified=true、输出文件存在且非空。
+- Worker timeout、崩溃、非零退出、响应缺失或协议校验失败一律视为 OUTCOME_UNKNOWN；不得调用 fail_task 伪装成普通失败，也不得自动重试。租约过期后执行 recover，再由操作员附证据 reconcile。
+- Worker 不得自动关闭用户已经打开的 SolidWorks 实例。任何应用退出策略必须区分本 Worker 创建的实例与用户已有实例。
+- D3-G 离线 CI 只验证协议、进程隔离、路径边界、审批绑定和故障处理；SolidWorks 2024 COM、模板、几何和桌面行为必须通过 Windows 真机验收后才能标记通过。
+- D3-G 详细设计与验收记录见 `docs/architecture/V2.1-phase-D3G-native-execution-adapter.md`。
+
 
 
 
