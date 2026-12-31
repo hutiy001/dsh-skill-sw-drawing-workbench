@@ -151,7 +151,7 @@ def _validate_assembly_quality_payload(payload):
     if not isinstance(report_path, str) or not report_path.strip():
         raise ValueError("report_path is required")
     report_path = os.path.abspath(report_path)
-    _path_in_roots(os.path.dirname(report_path), roots, True)
+    _path_in_roots(os.path.dirname(report_path), roots, False)
     if os.path.splitext(report_path)[1].lower() != ".json":
         raise ValueError("report_path must end in .json")
     if os.path.normcase(os.path.realpath(report_path)) == os.path.normcase(os.path.realpath(assembly_path)):
