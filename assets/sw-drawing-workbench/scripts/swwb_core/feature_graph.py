@@ -145,9 +145,15 @@ class FeatureGraphValidator(object):
                     unit = "rad"
                 entry = {"value": value, "unit": unit}
                 if "min" in item:
-                    entry["min"] = _number(item["min"], ppath + ".min")
+                    minimum = _number(item["min"], ppath + ".min")
+                    entry["min"] = math.radians(minimum) if item["unit"] == "deg" else minimum
                 if "max" in item:
-                    entry["max"] = _number(item["max"], ppath + ".max")
+                    maximum = _number(item["max"], ppath + ".max")
+                    entry["max"] = math.radians(maximum) if item["unit"] == "deg" else maximum
+                if key in ("depth", "diameter", "radius", "distance", "thickness", "spacing") and value <= 0:
+                    _fail("FEATURE_GRAPH_PARAMETER_NONPOSITIVE", "Length parameter must be positive", ppath)
+                if unit == "count" and (value <= 0 or int(value) != value):
+                    _fail("FEATURE_GRAPH_COUNT_INVALID", "Count must be a positive integer", ppath)
                 if "min" in entry and "max" in entry and entry["min"] > entry["max"]:
                     _fail("FEATURE_GRAPH_RANGE_INVALID", "Parameter min exceeds max", ppath)
                 if ("min" in entry and value < entry["min"]) or ("max" in entry and value > entry["max"]):
