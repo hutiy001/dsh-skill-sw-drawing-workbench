@@ -92,9 +92,10 @@ class ArtifactRegistry:
                 {"artifact_id": artifact_id, "old_hash": artifact["content_hash"],
                  "new_hash": new_hash},
             )
-        stale_ids = self.graph.mark_stale_from(
-            artifact_id, "Upstream artifact content hash changed", actor=actor
-        )
+            stale_ids = self.graph.mark_stale_from(
+                artifact_id, "Upstream artifact content hash changed",
+                actor=actor, connection=self.store.connection
+            )
         return {"changed": True,
                 "artifact": self.store.get_row("artifacts", "artifact_id", artifact_id),
                 "stale_ids": stale_ids}
