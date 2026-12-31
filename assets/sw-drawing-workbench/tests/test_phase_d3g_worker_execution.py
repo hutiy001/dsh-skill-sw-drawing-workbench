@@ -77,6 +77,10 @@ class SolidWorksWorkerBoundaryTests(unittest.TestCase):
                 "recipe_path": recipe, "output_path": output, "allowed_roots": [root],
                 "approval": {"approved": True, "approval_ref": "approval://test",
                              "reviewer": "reviewer", "plan_fingerprint": "sha256:plan"},
+                "workflow_context": {"run_id": "RUN-fixture", "task_id": "assembly.build",
+                                     "attempt_id": "ATT-fixture", "attempt_number": 1,
+                                     "worker_id": "worker-fixture",
+                                     "input_fingerprint": "sha256:input"},
             }, request_id="windows-only")
             response = solidworks_worker.dispatch(request)
             self.assertEqual(response["status"], "BLOCKED")
@@ -94,6 +98,10 @@ class SolidWorksWorkerBoundaryTests(unittest.TestCase):
                         "allowed_roots": [root],
                         "approval": {"approved": True, "approval_ref": "a",
                                      "reviewer": "r", "plan_fingerprint": "sha256:p"},
+                        "workflow_context": {"run_id": "RUN-fixture", "task_id": "assembly.build",
+                                     "attempt_id": "ATT-fixture", "attempt_number": 1,
+                                     "worker_id": "worker-fixture",
+                                     "input_fingerprint": "sha256:input"},
                     })
             finally:
                 os.unlink(outside.name)
