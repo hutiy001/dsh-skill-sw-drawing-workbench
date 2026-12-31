@@ -9,6 +9,7 @@ SCRIPTS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
+from swwb_core.design_workflow import DesignWorkflowError, DesignWorkflowPlanner
 from swwb_core.feature_graph import (
     FeatureGraphError, FeatureGraphPlanner, FeatureGraphValidator,
 )
@@ -103,6 +104,49 @@ class FeatureGraphG2ValidationTests(unittest.TestCase):
         with self.assertRaises(FeatureGraphError) as caught:
             self.validator.validate(graph)
         self.assertEqual(caught.exception.code, "FEATURE_GRAPH_GEOMETRY_NOT_ALLOWED")
+
+
+class DesignWorkflowNativeTaskTests(unittest.TestCase):
+    def request(self, native_execution):
+        component = {
+            "component_id": "bracket", "name": "Bracket",
+            "feature_graph": valid_graph(),
+        }
+        if native_execution is not None:
+            component["native_execution"] = native_execution
+        return {
+            "design_id": "g2-design",
+            "design_input": {
+                "approval_status": "APPROVED",
+                "requirements": [{"id": "R1", "text": "Create a native bracket"}],
+            },
+            "components": [component],
+        }
+
+    def test_planner_emits_worker_bound_native_part_task_when_paths_are_supplied(self):
+        native = {
+            "graph_path": "C:/work/bracket.graph.json",
+            "part_template_path": "C:/templates/part.prtdot",
+            "output_path": "C:/work/bracket.SLDPRT",
+            "allowed_roots": ["C:/work", "C:/templates"],
+        }
+        plan = DesignWorkflowPlanner().plan(self.request(native))
+        task = next(item for item in plan["tasks"]
+                    if item["kind"] == "BUILD_FEATURE_GRAPH_PART")
+        self.assertTrue(task["approval_required"])
+        self.assertEqual(task["worker_request"]["operation"], "build_feature_graph_part")
+        self.assertEqual(task["worker_request"]["payload"]["graph_path"], native["graph_path"])
+
+    def test_planner_keeps_legacy_plan_only_route_without_native_paths(self):
+        plan = DesignWorkflowPlanner().plan(self.request(None))
+        kinds = [item["kind"] for item in plan["tasks"]]
+        self.assertIn("EXECUTE_FEATURE_GRAPH", kinds)
+        self.assertNotIn("BUILD_FEATURE_GRAPH_PART", kinds)
+
+    def test_planner_rejects_incomplete_native_execution_paths(self):
+        with self.assertRaises(DesignWorkflowError) as caught:
+            DesignWorkflowPlanner().plan(self.request({"graph_path": "C:/work/graph.json"}))
+        self.assertEqual(caught.exception.code, "DESIGN_NATIVE_EXECUTION_FIELDS_REQUIRED")
 
 
 class _FakeFeature(object):
