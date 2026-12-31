@@ -159,7 +159,8 @@ class AssetLibrary:
             "asset_revisions", "asset_revision_id", asset["current_revision_id"]
         )
         active_file = self.store.connection.execute(
-            "SELECT 1 FROM physical_files WHERE asset_revision_id=? AND status='ACTIVE' LIMIT 1",
+            "SELECT 1 FROM physical_files WHERE asset_revision_id=? "
+            "AND status IN ('ACTIVE','QUARANTINED') LIMIT 1",
             (asset["current_revision_id"],),
         ).fetchone()
         if not current_revision or current_revision["status"] != "ACTIVE" or not active_file:
@@ -168,7 +169,7 @@ class AssetLibrary:
                                  category=ErrorCategory.VALIDATION)
         current_files = self.store.connection.execute(
             "SELECT file_id,content_hash FROM physical_files "
-            "WHERE asset_revision_id=? AND status='ACTIVE' ORDER BY file_id",
+            "WHERE asset_revision_id=? AND status IN ('ACTIVE','QUARANTINED') ORDER BY file_id",
             (asset["current_revision_id"],),
         ).fetchall()
         current_file_hashes = {row["file_id"]: row["content_hash"] for row in current_files}
@@ -212,6 +213,11 @@ class AssetLibrary:
                 )
         now = utc_now()
         with self.store.transaction():
+            self.store.connection.execute(
+                "UPDATE physical_files SET status='ACTIVE',updated_at=? "
+                "WHERE asset_revision_id=? AND status='QUARANTINED'",
+                (now, asset["current_revision_id"]),
+            )
             self.store.connection.execute(
                 "UPDATE assets SET lifecycle_status='VERIFIED',license_ref=?,updated_at=? "
                 "WHERE asset_id=?",
