@@ -35,5 +35,10 @@ __all__ = [
     "EvidenceBus",
     "DependencyGraph",
     "AssetLibrary",
+    "CatalogCandidate",
+    "CatalogProvider",
+    "CallableCatalogProvider",
+    "CatalogSearchService",
+    "CADDownloadManager",
     "sha256_file",
 ]
