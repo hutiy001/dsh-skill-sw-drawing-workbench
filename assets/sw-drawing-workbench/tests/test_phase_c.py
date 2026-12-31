@@ -517,7 +517,7 @@ class PhaseCTests(unittest.TestCase):
             root["root_id"], confirm=True, preview_id=initial_preview["preview_id"],
         )
         file_row = self.store.connection.execute(
-            "SELECT * FROM physical_files WHERE path=?", (part_path,)
+            "SELECT * FROM physical_files WHERE path=?", (os.path.realpath(part_path),)
         ).fetchone()
         asset_id = self.store.get_row(
             "asset_revisions", "asset_revision_id", file_row["asset_revision_id"]
