@@ -131,6 +131,8 @@ class NativeQualityCollectorTests(unittest.TestCase):
             IgnoreHiddenBodies = True
             ShowIgnoredInterferences = True
             UseTransform = True
+            def GetInterferenceCount(self):
+                return 1
             def GetInterferences(self):
                 return [Interference()]
 
