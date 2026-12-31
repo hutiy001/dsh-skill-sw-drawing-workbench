@@ -19,6 +19,8 @@ from .manufacturer_catalog import ManufacturerFeedProvider
 from .step_geometry import CadQuerySTEPBackend, STEPGeometryAnalyzer
 from .part_reuse import PartReuseService
 from .library_geometry import GeometryFingerprintService, SolidWorksNativePartBackend
+from .native_part_pipeline import NativePartDerivationService, validate_dimension_changes
+from .partforge_pipeline import PartForgeGenerationService
 
 __all__ = [
     "API_VERSION",
@@ -50,5 +52,8 @@ __all__ = [
     "PartReuseService",
     "GeometryFingerprintService",
     "SolidWorksNativePartBackend",
+    "NativePartDerivationService",
+    "PartForgeGenerationService",
+    "validate_dimension_changes",
     "sha256_file",
 ]
