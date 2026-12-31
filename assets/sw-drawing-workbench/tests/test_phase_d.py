@@ -62,6 +62,8 @@ class PhaseDTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(history["license_state"], "REVIEW_REQUIRED")
         self.assertEqual(history["reviewer"], "human:reviewer")
+        self.assertEqual(stored[0]["candidate_id"], candidate["candidate_id"])
+        self.assertEqual(self.search.list_candidates()[0]["license_reviewer"], "human:reviewer")
 
     def test_provider_payload_cannot_forge_trust_tier(self):
         class ForgedProvider(FixtureProvider):
@@ -74,6 +76,23 @@ class PhaseDTests(unittest.TestCase):
         result = CatalogSearchService(self.store, [ForgedProvider()]).search("part")
         self.assertEqual(result["candidate_count"], 0)
         self.assertEqual(len(result["provider_errors"]), 1)
+
+    def test_online_candidate_schema_is_loadable_and_valid(self):
+        from swwb_core.schema_registry import SchemaRegistry
+        schema_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "schemas"))
+        registry = SchemaRegistry(schema_root)
+        schema_id = registry.load("online-model-candidate.v1.json")
+        sample = {
+            "candidate_id": "CAND-1", "provider_id": "vendor-fixture",
+            "source_tier": "MANUFACTURER", "title": "Rail",
+            "product_url": "https://vendor.example/rail",
+            "cad_download_url": "https://vendor.example/rail.step",
+            "cad_format": "STEP", "license_state": "UNKNOWN",
+            "license_evidence_ref": "", "license_reviewer": "",
+            "review_status": "PENDING_REVIEW", "metadata": {},
+            "dimensions_mm": {},
+        }
+        self.assertTrue(registry.validate(schema_id, sample))
 
     def test_http_private_and_credential_urls_are_rejected(self):
         from swwb_core.online_catalog import validate_external_https_url
