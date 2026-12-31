@@ -110,6 +110,12 @@ class WorkflowWorkerAdapterTests(unittest.TestCase):
         self.assertEqual(approval["reviewer"], "reviewer")
         self.assertEqual(approval["plan_fingerprint"], self.plan["plan_fingerprint"])
         self.assertEqual(approval["attempt_number"], 1)
+        context = supervisor.request["payload"]["workflow_context"]
+        self.assertEqual(context["run_id"], self.run["run_id"])
+        self.assertEqual(context["task_id"], self.claim["task_id"])
+        self.assertEqual(context["attempt_id"], self.claim["attempt_id"])
+        self.assertEqual(context["worker_id"], "worker-g")
+        self.assertEqual(context["input_fingerprint"], self.claim["input_fingerprint"])
 
     def test_unknown_worker_outcome_keeps_attempt_unresolved(self):
         supervisor = FakeSupervisor({
