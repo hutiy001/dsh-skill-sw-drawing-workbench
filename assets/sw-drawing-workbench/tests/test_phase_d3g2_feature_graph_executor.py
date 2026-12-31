@@ -282,7 +282,7 @@ class FeatureGraphWorkerBoundaryTests(unittest.TestCase):
 
     def test_valid_payload_is_accepted_and_windows_gate_is_explicit(self):
         validated = solidworks_worker._validate_feature_graph_payload(self.payload())
-        self.assertEqual(validated[0], self.graph_path)
+        self.assertEqual(os.path.normcase(validated[0]), os.path.normcase(os.path.realpath(self.graph_path)))
         if os.name != "nt":
             status, result, error = solidworks_worker._run_feature_graph_part(self.payload())
             self.assertEqual(status, "BLOCKED")
