@@ -138,6 +138,31 @@ online_catalog:
     auto_open_in_solidworks: false
     auto_mark_verified: false
 
+manufacturer_catalog:
+  enabled_by_default: false
+  adapter: "manufacturer-feed-json"
+  feed_root: "state/manufacturer_feeds"
+  require_operator_registration: true
+  require_feed_evidence_reference: true
+  require_official_product_host_allowlist: true
+  require_download_host_allowlist: true
+  scrape_manufacturer_websites: false
+  license_default: "UNKNOWN"
+
+step_geometry:
+  enabled_by_default: false
+  backend: "cadquery-opencascade-worker"
+  optional_requirements: "requirements-cad-geometry.txt"
+  normalized_unit: "MM"
+  require_quarantined_download_record: true
+  verify_sha256_before_analysis: true
+  max_bytes: 262144000
+  worker_timeout_seconds: 120
+  worker_process: true
+  auto_open_in_solidworks: false
+  auto_mark_asset_verified: false
+  analysis_is_engineering_approval: false
+
 paths:
   run_root: "C:/cad/run"
   quarantine: "C:/cad/run/quarantine"
