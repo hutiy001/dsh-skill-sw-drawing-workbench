@@ -75,6 +75,9 @@ def _validate_plan(plan):
             _error("WORKFLOW_TASK_ID_INVALID", "Task IDs must be non-empty and unique")
         if not isinstance(item.get("kind"), str) or not item["kind"].strip():
             _error("WORKFLOW_TASK_KIND_REQUIRED", "Each task requires a kind")
+        if not isinstance(item.get("approval_required", False), bool):
+            _error("WORKFLOW_TASK_APPROVAL_INVALID",
+                   "approval_required must be an explicit boolean")
         deps = item.get("depends_on", [])
         if not isinstance(deps, list) or any(not isinstance(x, str) for x in deps):
             _error("WORKFLOW_TASK_DEPENDENCIES_INVALID", "Task depends_on must be a list of IDs")
@@ -307,42 +310,45 @@ class WorkflowEngine(object):
         if design_input_fp and design_input_fp != plan.get("design_input_fingerprint"):
             _error("WORKFLOW_BASELINE_INPUT_MISMATCH",
                    "Plan design input fingerprint differs from the frozen revision baseline")
-        existing = self.store.connection.execute(
-            "SELECT * FROM workflow_runs WHERE idempotency_key=?", (idempotency_key,)
-        ).fetchone()
-        if existing:
-            if existing["plan_fingerprint"] != plan["plan_fingerprint"]:
-                _error("WORKFLOW_IDEMPOTENCY_CONFLICT",
-                       "Idempotency key was already used with a different plan")
-            return self.get_run(existing["run_id"])
         run_id = run_id or "RUN-" + uuid.uuid4().hex[:16].upper()
         now = utc_now()
+        existing_id = None
         with self.store.transaction():
-            self.store.connection.execute(
-                "INSERT INTO workflow_runs(run_id,project_id,revision_id,plan_fingerprint,"
-                "plan_json,idempotency_key,state,created_by,created_at,updated_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (run_id, project_id, revision_id, plan["plan_fingerprint"],
-                 json_dumps(plan), idempotency_key, "READY", actor, now, now),
-            )
-            for task_id, item in by_id.items():
-                state = "PENDING_APPROVAL" if item.get("approval_required") else "PENDING"
+            existing = self.store.connection.execute(
+                "SELECT * FROM workflow_runs WHERE idempotency_key=?", (idempotency_key,)
+            ).fetchone()
+            if existing:
+                if existing["plan_fingerprint"] != plan["plan_fingerprint"]:
+                    _error("WORKFLOW_IDEMPOTENCY_CONFLICT",
+                           "Idempotency key was already used with a different plan")
+                existing_id = existing["run_id"]
+            else:
                 self.store.connection.execute(
-                    "INSERT INTO workflow_tasks(run_id,task_id,component_id,kind,title,"
-                    "depends_on_json,approval_required,state,created_at,updated_at) "
+                    "INSERT INTO workflow_runs(run_id,project_id,revision_id,plan_fingerprint,"
+                    "plan_json,idempotency_key,state,created_by,created_at,updated_at) "
                     "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    (run_id, task_id, str(item.get("component_id") or ""),
-                     item["kind"], str(item.get("title") or ""),
-                     json_dumps(item.get("depends_on", [])),
-                     1 if item.get("approval_required") else 0, state, now, now),
+                    (run_id, project_id, revision_id, plan["plan_fingerprint"],
+                     json_dumps(plan), idempotency_key, "READY", actor, now, now),
                 )
-            self._event(run_id, None, "RUN_CREATED", actor, {
-                "plan_fingerprint": plan["plan_fingerprint"],
-                "task_count": len(by_id),
-                "idempotency_key": idempotency_key,
-            })
-            self._refresh_run(run_id)
-        return self.get_run(run_id)
+                for task_id, item in by_id.items():
+                    state = "PENDING_APPROVAL" if item.get("approval_required") else "PENDING"
+                    self.store.connection.execute(
+                        "INSERT INTO workflow_tasks(run_id,task_id,component_id,kind,title,"
+                        "depends_on_json,approval_required,state,created_at,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                        (run_id, task_id, str(item.get("component_id") or ""),
+                         item["kind"], str(item.get("title") or ""),
+                         json_dumps(item.get("depends_on", [])),
+                         1 if item.get("approval_required") else 0, state, now, now),
+                    )
+                self._event(run_id, None, "RUN_CREATED", actor, {
+                    "plan_fingerprint": plan["plan_fingerprint"],
+                    "task_count": len(by_id),
+                    "idempotency_key": idempotency_key,
+                })
+                self._refresh_run(run_id)
+        return self.get_run(existing_id or run_id)
+
 
     def get_run(self, run_id):
         row = self.store.connection.execute(
