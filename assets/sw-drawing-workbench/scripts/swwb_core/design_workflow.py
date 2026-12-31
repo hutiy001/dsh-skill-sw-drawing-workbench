@@ -7,6 +7,7 @@ machine validation until an installation acceptance record exists.
 from __future__ import absolute_import
 
 import copy
+import os
 import re
 
 from .feature_graph import FeatureGraphError, FeatureGraphPlanner, FeatureGraphValidator
