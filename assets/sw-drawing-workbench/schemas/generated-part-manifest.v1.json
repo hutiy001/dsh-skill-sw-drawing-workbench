@@ -22,25 +22,16 @@
       ]
     },
     "source_asset_revision_id": {
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "parameters": {
       "type": "object"
     },
     "design_input_ref": {
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "geometry_analysis_ref": {
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "engineering_validation_refs": {
       "type": "array",
@@ -49,10 +40,7 @@
       }
     },
     "license_evidence_ref": {
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     },
     "detail_level": {
       "type": "string",
