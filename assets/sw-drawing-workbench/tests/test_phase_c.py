@@ -441,7 +441,7 @@ class PhaseCTests(unittest.TestCase):
         )
         self.assertEqual(third["missing_files"], 1)
         missing = self.store.connection.execute(
-            "SELECT status FROM physical_files WHERE path=?", (neutral,)
+            "SELECT status FROM physical_files WHERE path=?", (os.path.realpath(neutral),)
         ).fetchone()
         self.assertEqual(missing["status"], "MISSING")
 
@@ -489,7 +489,7 @@ class PhaseCTests(unittest.TestCase):
         )
         self.assertEqual(first["imported_files"], 1)
         file_row = self.store.connection.execute(
-            "SELECT * FROM physical_files WHERE path=?", (part_path,)
+            "SELECT * FROM physical_files WHERE path=?", (os.path.realpath(part_path),)
         ).fetchone()
         original_stat = os.stat(part_path)
         with open(part_path, "wb") as handle:
@@ -525,7 +525,7 @@ class PhaseCTests(unittest.TestCase):
         os.rename(original, moved)
         result = self.library.update_library_root_path(root["root_id"], moved)
         self.assertEqual(result["rebound_files"], 1)
-        new_path = os.path.join(moved, "bracket.SLDPRT")
+        new_path = os.path.realpath(os.path.join(moved, "bracket.SLDPRT"))
         updated_file = self.store.get_row("physical_files", "file_id", file_row["file_id"])
         self.assertEqual(updated_file["path"], new_path)
         self.assertEqual(updated_file["content_hash"], file_row["content_hash"])
