@@ -116,6 +116,121 @@ class WorkbenchStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_project
                     ON events(project_id, occurred_at);
+
+                CREATE TABLE IF NOT EXISTS assets (
+                    asset_id TEXT PRIMARY KEY,
+                    owner_project_id TEXT REFERENCES projects(project_id),
+                    scope TEXT NOT NULL CHECK(scope IN ('LIBRARY','PROJECT')),
+                    asset_type TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT '',
+                    lifecycle_status TEXT NOT NULL CHECK(lifecycle_status IN
+                        ('QUARANTINED','UNVERIFIED','VERIFIED','DEPRECATED','RESTRICTED')),
+                    provenance_json TEXT NOT NULL,
+                    license_ref TEXT,
+                    metadata_json TEXT NOT NULL,
+                    current_revision_id TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_assets_search
+                    ON assets(lifecycle_status, category, name);
+                CREATE INDEX IF NOT EXISTS idx_assets_owner
+                    ON assets(owner_project_id, scope);
+
+                CREATE TABLE IF NOT EXISTS asset_revisions (
+                    asset_revision_id TEXT PRIMARY KEY,
+                    asset_id TEXT NOT NULL REFERENCES assets(asset_id),
+                    revision_number INTEGER NOT NULL,
+                    parent_asset_revision_id TEXT REFERENCES asset_revisions(asset_revision_id),
+                    manifest_json TEXT NOT NULL,
+                    content_fingerprint TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN
+                        ('ACTIVE','SUPERSEDED','STALE','QUARANTINED')),
+                    created_at TEXT NOT NULL,
+                    UNIQUE(asset_id, revision_number)
+                );
+                CREATE INDEX IF NOT EXISTS idx_asset_revisions_asset
+                    ON asset_revisions(asset_id, revision_number);
+
+                CREATE TABLE IF NOT EXISTS physical_files (
+                    file_id TEXT PRIMARY KEY,
+                    asset_revision_id TEXT NOT NULL REFERENCES asset_revisions(asset_revision_id),
+                    format TEXT NOT NULL,
+                    file_role TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    content_hash TEXT,
+                    size_bytes INTEGER,
+                    status TEXT NOT NULL CHECK(status IN
+                        ('ACTIVE','MISSING','STALE','QUARANTINED','RESTRICTED')),
+                    metadata_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_physical_files_revision
+                    ON physical_files(asset_revision_id, status);
+                CREATE INDEX IF NOT EXISTS idx_physical_files_hash
+                    ON physical_files(content_hash);
+
+                CREATE TABLE IF NOT EXISTS asset_fingerprints (
+                    fingerprint_id TEXT PRIMARY KEY,
+                    asset_revision_id TEXT NOT NULL REFERENCES asset_revisions(asset_revision_id),
+                    fingerprint_type TEXT NOT NULL CHECK(fingerprint_type IN ('GEOMETRY','INTERFACE')),
+                    algorithm TEXT NOT NULL,
+                    fingerprint_value TEXT NOT NULL,
+                    descriptor_json TEXT NOT NULL,
+                    units TEXT NOT NULL,
+                    coordinate_system TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    confidence REAL NOT NULL CHECK(confidence >= 0 AND confidence <= 1),
+                    status TEXT NOT NULL CHECK(status IN ('UNVERIFIED','VERIFIED','STALE')),
+                    verification_ref TEXT,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_asset_fingerprints_value
+                    ON asset_fingerprints(fingerprint_type, fingerprint_value);
+
+                CREATE TABLE IF NOT EXISTS asset_dependencies (
+                    upstream_revision_id TEXT NOT NULL REFERENCES asset_revisions(asset_revision_id),
+                    downstream_revision_id TEXT NOT NULL REFERENCES asset_revisions(asset_revision_id),
+                    relation TEXT NOT NULL DEFAULT 'contains',
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY(upstream_revision_id, downstream_revision_id),
+                    CHECK(upstream_revision_id <> downstream_revision_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_asset_dependencies_downstream
+                    ON asset_dependencies(downstream_revision_id);
+
+                CREATE TABLE IF NOT EXISTS derivations (
+                    derivation_id TEXT PRIMARY KEY,
+                    parent_asset_revision_id TEXT NOT NULL REFERENCES asset_revisions(asset_revision_id),
+                    child_asset_revision_id TEXT NOT NULL REFERENCES asset_revisions(asset_revision_id),
+                    operation_plan_json TEXT NOT NULL,
+                    dependency_closure_json TEXT NOT NULL,
+                    source_hashes_json TEXT NOT NULL,
+                    reference_map_json TEXT NOT NULL,
+                    rebind_evidence_ref TEXT,
+                    validation_refs_json TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN
+                        ('PLANNED','MAPPED_PENDING_VALIDATION','COMPLETE','STALE','FAILED')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_derivations_parent
+                    ON derivations(parent_asset_revision_id);
+                CREATE INDEX IF NOT EXISTS idx_derivations_child
+                    ON derivations(child_asset_revision_id);
+
+                CREATE TABLE IF NOT EXISTS asset_usage (
+                    project_id TEXT NOT NULL REFERENCES projects(project_id),
+                    revision_id TEXT NOT NULL REFERENCES revisions(revision_id),
+                    asset_revision_id TEXT NOT NULL REFERENCES asset_revisions(asset_revision_id),
+                    usage_role TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY(project_id, revision_id, asset_revision_id, usage_role)
+                );
+                CREATE INDEX IF NOT EXISTS idx_asset_usage_revision
+                    ON asset_usage(project_id, revision_id);
             """)
         evidence_columns = {
             row["name"] for row in self.connection.execute("PRAGMA table_info(evidence)").fetchall()
@@ -149,7 +264,8 @@ class WorkbenchStore:
         )
 
     def get_row(self, table, key_column, key):
-        if table not in {"projects", "revisions", "artifacts", "evidence"}:
+        if table not in {"projects", "revisions", "artifacts", "evidence", "assets",
+                         "asset_revisions", "physical_files", "asset_fingerprints", "derivations"}:
             raise ValueError("Unsupported table")
         row = self.connection.execute(
             "SELECT * FROM " + table + " WHERE " + key_column + " = ?", (key,)
