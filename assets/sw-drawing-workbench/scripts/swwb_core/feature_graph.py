@@ -30,7 +30,7 @@ LENGTH_UNITS = frozenset(("mm",))
 ANGLE_UNITS = frozenset(("rad", "deg"))
 SCHEMA_KEYS = frozenset(("schema_version", "graph_id", "units", "nodes", "provenance"))
 NODE_KEYS = frozenset(("id", "operation", "parameters", "depends_on",
-                       "references", "output_role", "geometry_assertions", "provenance"))
+                       "references", "output_role", "geometry_assertions", "provenance", "geometry"))
 
 
 class FeatureGraphError(ValueError):
@@ -159,6 +159,53 @@ class FeatureGraphValidator(object):
                 if ("min" in entry and value < entry["min"]) or ("max" in entry and value > entry["max"]):
                     _fail("FEATURE_GRAPH_OUT_OF_RANGE", "Parameter value is outside approved bounds", ppath)
                 normalized_params[key] = entry
+            geometry = raw.get("geometry")
+            if operation == "sketch_profile":
+                if not isinstance(geometry, dict) or set(geometry) - {"plane", "profile"}:
+                    _fail("FEATURE_GRAPH_PROFILE_GEOMETRY_REQUIRED",
+                          "sketch_profile requires geometry with plane and profile", path + ".geometry")
+                plane = geometry.get("plane")
+                if plane not in ("Front Plane", "Top Plane", "Right Plane"):
+                    _fail("FEATURE_GRAPH_SKETCH_PLANE_UNSUPPORTED",
+                          "Only the three default reference planes are supported in G2", path + ".geometry.plane")
+                profile = geometry.get("profile")
+                if not isinstance(profile, dict) or profile.get("type") not in ("rectangle", "circle"):
+                    _fail("FEATURE_GRAPH_PROFILE_UNSUPPORTED",
+                          "G2 supports rectangle and circle sketch profiles only", path + ".geometry.profile")
+                allowed_profile_keys = ({"type", "width_mm", "height_mm", "center_mm"}
+                                        if profile.get("type") == "rectangle"
+                                        else {"type", "diameter_mm", "center_mm"})
+                if set(profile) - allowed_profile_keys:
+                    _fail("FEATURE_GRAPH_PROFILE_KEY_UNSUPPORTED",
+                          "Unknown profile geometry fields", path + ".geometry.profile")
+                center = profile.get("center_mm", [0.0, 0.0])
+                if (not isinstance(center, list) or len(center) != 2
+                        or any(not isinstance(v, (int, float)) or isinstance(v, bool)
+                               or not math.isfinite(float(v)) for v in center)):
+                    _fail("FEATURE_GRAPH_PROFILE_CENTER_INVALID",
+                          "center_mm must contain two finite coordinates", path + ".geometry.profile.center_mm")
+                if profile["type"] == "rectangle":
+                    for key in ("width_mm", "height_mm"):
+                        value = profile.get(key)
+                        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                                or not math.isfinite(float(value)) or float(value) <= 0):
+                            _fail("FEATURE_GRAPH_PROFILE_DIMENSION_INVALID",
+                                  key + " must be a positive finite millimetre value",
+                                  path + ".geometry.profile." + key)
+                else:
+                    value = profile.get("diameter_mm")
+                    if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                            or not math.isfinite(float(value)) or float(value) <= 0):
+                        _fail("FEATURE_GRAPH_PROFILE_DIMENSION_INVALID",
+                              "diameter_mm must be a positive finite millimetre value",
+                              path + ".geometry.profile.diameter_mm")
+            elif geometry is not None:
+                _fail("FEATURE_GRAPH_GEOMETRY_NOT_ALLOWED",
+                      "geometry is only valid on sketch_profile nodes in G2", path + ".geometry")
+            if operation in ("extrude", "cut_extrude"):
+                if not any(dep in ids for dep in (raw.get("depends_on") or [])):
+                    _fail("FEATURE_GRAPH_FEATURE_DEPENDENCY_REQUIRED",
+                          operation + " must depend on a preceding feature node", path + ".depends_on")
             deps = raw.get("depends_on", [])
             if not isinstance(deps, list) or any(not isinstance(x, str) for x in deps):
                 _fail("FEATURE_GRAPH_DEPENDENCIES_INVALID", "depends_on must be a list of node IDs", path)
@@ -221,6 +268,7 @@ class FeatureGraphPlanner(object):
                 "parameters": copy.deepcopy(node["parameters"]),
                 "depends_on": list(node["depends_on"]),
                 "references": copy.deepcopy(node["references"]),
+                "geometry": copy.deepcopy(node.get("geometry")),
                 "output_role": node.get("output_role"),
                 "geometry_assertions": copy.deepcopy(node.get("geometry_assertions") or []),
             })
