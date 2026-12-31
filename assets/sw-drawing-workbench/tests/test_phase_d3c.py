@@ -107,6 +107,9 @@ class DimensionValidationTests(unittest.TestCase):
 
 
 def _fake_partforge_generator(p):
+    p.get("d")
+    p.get("L")
+    p.get("s")
     return None
 
 
