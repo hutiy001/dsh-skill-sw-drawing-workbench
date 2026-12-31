@@ -84,6 +84,13 @@ class WorkflowWorkerAdapter(object):
                 }
 
         payload = dict(worker_request.get("payload") or {})
+        payload["workflow_context"] = {
+            "run_id": run_id, "task_id": task_id,
+            "attempt_id": claim["attempt_id"],
+            "attempt_number": claim["attempt_number"],
+            "worker_id": self.worker_id,
+            "input_fingerprint": claim["input_fingerprint"],
+        }
         if approval:
             payload["approval"] = {
                 "approved": True,
