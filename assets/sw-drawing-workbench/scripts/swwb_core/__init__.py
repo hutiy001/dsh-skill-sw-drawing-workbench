@@ -27,6 +27,7 @@ from .engineering_acceptance import EngineeringAcceptanceService
 from .fmea import generate_fmea
 from .feature_edit_pipeline import FeatureEditPlanError, FeatureEditPlanner
 from .native_step_export import NativeStepExportError, NativeStepExportService
+from .worker_protocol import WorkerProtocolError, create_worker_request, validate_worker_response
 
 __all__ = [
     "API_VERSION",
@@ -72,6 +73,9 @@ __all__ = [
     "FeatureEditPlanner",
     "NativeStepExportError",
     "NativeStepExportService",
+    "WorkerProtocolError",
+    "create_worker_request",
+    "validate_worker_response",
     "validate_dimension_changes",
     "sha256_file",
 ]
