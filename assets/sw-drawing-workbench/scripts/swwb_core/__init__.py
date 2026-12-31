@@ -4,6 +4,12 @@ from .errors import ErrorCategory, WorkbenchError
 from .error_codes import ErrorCode, is_known_error_code
 from .protocol import ExecutionStatus, ModuleContext, ModuleResult, WorkbenchModule
 from .version import API_VERSION, SCHEMA_VERSION, WORKBENCH_VERSION
+from .store import WorkbenchStore
+from .projects import ProjectManager
+from .revisions import RevisionManager
+from .artifacts import ArtifactRegistry, sha256_file
+from .evidence import EvidenceBus
+from .dependencies import DependencyGraph
 
 __all__ = [
     "API_VERSION",
