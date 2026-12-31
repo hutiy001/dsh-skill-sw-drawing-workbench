@@ -21,7 +21,8 @@ class ProjectManager:
             raise WorkbenchError("PROJECT_INPUT_INVALID",
                                  "project_id, name and workspace_root are required",
                                  category=ErrorCategory.INPUT)
-        root = os.path.abspath(workspace_root)
+        root = os.path.realpath(os.path.abspath(workspace_root))
+        os.makedirs(root, exist_ok=True)
         manifest = {
             "manifest_schema": "swwb.project.v1",
             "project_id": project_id,
