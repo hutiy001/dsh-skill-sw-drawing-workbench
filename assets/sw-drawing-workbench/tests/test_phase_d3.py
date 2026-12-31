@@ -70,7 +70,7 @@ class PartReuseTests(unittest.TestCase):
             "Required Bracket", self.geometry, self.interfaces, include_unverified=True
         )
         self.assertEqual(result["decision"], "REUSE_OR_ADAPT_LOCAL_ASSET")
-        self.assertEqual(result["candidates"][0]["action"], "COPY_AND_REUSE_AFTER_VALIDATION")
+        self.assertEqual(result["candidates"][0]["action"], "REVIEW_SOURCE_THEN_REUSE")
         self.assertGreaterEqual(result["candidates"][0]["score"], 0.88)
 
     def test_bbox_similarity_is_independent_of_axis_permutation(self):
