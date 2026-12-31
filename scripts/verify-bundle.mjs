@@ -235,6 +235,7 @@ const coreRequired = [
   'assets/sw-drawing-workbench/scripts/swwb_core/evidence.py',
   'assets/sw-drawing-workbench/scripts/swwb_core/dependencies.py',
   'assets/sw-drawing-workbench/scripts/swwb_core/asset_library.py',
+  'assets/sw-drawing-workbench/scripts/asset_library.py',
   'assets/sw-drawing-workbench/schemas/context.v1.json',
   'assets/sw-drawing-workbench/schemas/module-result.v1.json',
   'assets/sw-drawing-workbench/schemas/project.v1.json',
