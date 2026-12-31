@@ -124,6 +124,25 @@ class WorkflowWorkerAdapterTests(unittest.TestCase):
         state = self.engine.get_run(self.run["run_id"])["tasks"][0]["state"]
         self.assertEqual(state, "RUNNING")
 
+    def test_native_assembly_build_cannot_be_imported_without_approval(self):
+        plan = dict(self.plan)
+        plan["tasks"] = [dict(self.plan["tasks"][0], approval_required=False)]
+        plan.pop("plan_fingerprint")
+        plan["plan_fingerprint"] = stable_fingerprint(plan)
+        revision = RevisionManager(self.store).create_revision(
+            "PROJECT-G", {
+                "design_workflow_plan_fingerprint": plan["plan_fingerprint"],
+                "design_input_fingerprint": plan["design_input_fingerprint"],
+            }, "Missing assembly approval fixture",
+        )
+        RevisionManager(self.store).freeze(revision["revision_id"])
+        with self.assertRaises(Exception) as caught:
+            self.engine.create_run(
+                plan, "PROJECT-G", revision["revision_id"], "fixture",
+                "d3g-no-approval",
+            )
+        self.assertEqual(caught.exception.code, "WORKFLOW_MUTATION_APPROVAL_REQUIRED")
+
     def test_unregistered_task_kind_fails_closed_without_worker_launch(self):
         # Replace the task's worker request with an unsupported operation in a
         # second independently baselined run.
