@@ -131,7 +131,8 @@ class DesignWorkflowPlanner(object):
                 ("EXECUTE_FEATURE_GRAPH", "Execute approved modeling operations through CAD adapter", True),
                 ("VALIDATE_INTERMEDIATE_GEOMETRY", "Validate solids, dimensions and geometric assertions", True),
             ]
-        if component.get("partforge_supported") is True:
+        archetype = component.get("partforge_archetype")
+        if component.get("partforge_supported") is True and isinstance(archetype, str) and archetype.strip():
             return "PARTFORGE_CANDIDATE", None, [
                 ("REVIEW_PARTFORGE_PARAMETERS", "Review archetype, standard and parameter mapping", True),
                 ("GENERATE_PARTFORGE_STEP", "Generate neutral geometry in isolated worker", True),
@@ -164,6 +165,7 @@ class DesignWorkflowPlanner(object):
         if not isinstance(brief.get("requirements"), list) or not brief["requirements"]:
             _fail("DESIGN_REQUIREMENTS_REQUIRED",
                   "At least one explicit design requirement is required")
+        requirement_ids = set()
         for index, requirement in enumerate(brief["requirements"]):
             if (not isinstance(requirement, dict)
                     or not isinstance(requirement.get("id"), str)
@@ -173,6 +175,11 @@ class DesignWorkflowPlanner(object):
                 _fail("DESIGN_REQUIREMENT_INVALID",
                       "Each requirement needs a stable id and explicit text",
                       "design_input.requirements[%d]" % index)
+            if requirement["id"] in requirement_ids:
+                _fail("DESIGN_REQUIREMENT_ID_DUPLICATE",
+                      "Requirement IDs must be unique",
+                      "design_input.requirements[%d]" % index)
+            requirement_ids.add(requirement["id"])
         components = request["components"]
         if not isinstance(components, list) or not components:
             _fail("DESIGN_COMPONENTS_REQUIRED", "At least one component is required")
@@ -192,6 +199,13 @@ class DesignWorkflowPlanner(object):
             if not isinstance(name, str) or not name.strip():
                 _fail("DESIGN_COMPONENT_NAME_REQUIRED", "Component name is required", path)
             deps = raw.get("depends_on", [])
+            if raw.get("feature_graph") is not None:
+                try:
+                    self.graph_validator.validate(raw["feature_graph"])
+                except FeatureGraphError as exc:
+                    _fail("DESIGN_FEATURE_GRAPH_INVALID",
+                          "Component Feature Graph is invalid: " + str(exc),
+                          path + ".feature_graph")
             normalized.append({
                 "component_id": component_id,
                 "name": name.strip(),
@@ -201,6 +215,7 @@ class DesignWorkflowPlanner(object):
                 "target_interfaces": copy.deepcopy(raw.get("target_interfaces")),
                 "feature_graph": copy.deepcopy(raw.get("feature_graph")),
                 "partforge_supported": raw.get("partforge_supported") is True,
+                "partforge_archetype": raw.get("partforge_archetype"),
                 "criticality": str(raw.get("criticality") or "NORMAL").upper(),
             })
             if normalized[-1]["criticality"] not in ("LOW", "NORMAL", "HIGH", "SAFETY_CRITICAL"):
@@ -257,6 +272,13 @@ class DesignWorkflowPlanner(object):
                 "lifecycle_after_generation": (
                     "UNCHANGED_SOURCE_LIFECYCLE" if route in ("COPY_REUSE", "REVIEW_THEN_REUSE")
                     else "UNVERIFIED"
+                ),
+                "planning_warnings": (
+                    ["TARGET_GEOMETRY_PROFILE_INCOMPLETE_LOCAL_REUSE_SEARCH_SKIPPED"]
+                    if not isinstance(component.get("target_geometry"), dict)
+                    or not all(key in component["target_geometry"] for key in (
+                        "bbox_mm", "volume_mm3", "surface_area_mm2", "solid_count", "face_count"
+                    )) else []
                 ),
                 "feature_graph_plan": (
                     self.graph_planner.plan(component["feature_graph"])
