@@ -13,8 +13,6 @@ on:
       - develop/v2.1-phase-d3e
       - develop/v2.1-phase-d3f
       - develop/v2.1-phase-d3g
-      - develop/v2.1-phase-d3g3
-      - develop/v2.1-phase-d3g4
       - develop/v2.1-phase-d3g2
       - develop/v2.1-phase-d3g3
       - develop/v2.1-phase-d3g4
@@ -31,6 +29,8 @@ on:
       - develop/v2.1-phase-d3e
       - develop/v2.1-phase-d3f
       - develop/v2.1-phase-d3g
+      - develop/v2.1-phase-d3g3
+      - develop/v2.1-phase-d3g4
 
 concurrency:
   group: phase-a-${{ github.ref }}
