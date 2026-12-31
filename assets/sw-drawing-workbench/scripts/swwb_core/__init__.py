@@ -86,6 +86,8 @@ __all__ = [
     "sha256_file",
     "WorkerSupervisor",
     "WorkerSupervisorError",
+    "WorkflowWorkerAdapter",
 ]
 
 from .worker_supervisor import WorkerSupervisor, WorkerSupervisorError
+from .workflow_dispatcher import WorkflowWorkerAdapter
