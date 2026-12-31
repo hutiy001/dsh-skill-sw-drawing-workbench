@@ -17,6 +17,7 @@ from .online_catalog import (
 from .download_manager import CADDownloadManager
 from .manufacturer_catalog import ManufacturerFeedProvider
 from .step_geometry import CadQuerySTEPBackend, STEPGeometryAnalyzer
+from .part_reuse import PartReuseService
 
 __all__ = [
     "API_VERSION",
@@ -45,5 +46,6 @@ __all__ = [
     "ManufacturerFeedProvider",
     "CadQuerySTEPBackend",
     "STEPGeometryAnalyzer",
+    "PartReuseService",
     "sha256_file",
 ]

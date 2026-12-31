@@ -101,6 +101,45 @@ asset_library:
     require_reference_rebind_evidence: true
     require_independent_validation: true
 
+part_intelligence:
+  strategy: "LOCAL_FIRST"
+  decision_order:
+    - "LOCAL_VERIFIED_ASSET"
+    - "LOCAL_UNVERIFIED_CANDIDATE_WITH_EXPLICIT_REVIEW"
+    - "PARTFORGE_SUPPORTED_ARCHETYPE"
+    - "SOLIDWORKS_FEATURE_GRAPH_GENERATION"
+    - "OPTIONAL_ONLINE_REFERENCE"
+  include_unverified_for_candidate_discovery_by_default: false
+  allow_automatic_copy_or_overwrite: false
+  copy_on_write_only: true
+  require_explicit_user_library_roots: true
+  default_detail_level: "L3"
+  similarity:
+    algorithm: "descriptor-v1"
+    uniform_scale_deviation_limit: 0.02
+    reuse_candidate_threshold: 0.88
+    adaptation_candidate_threshold: 0.62
+    interface_mismatch_blocks_reuse: true
+    unknown_interface_never_counts_as_match: true
+  generated_asset:
+    initial_lifecycle_status: "UNVERIFIED"
+    require_generation_manifest: true
+    require_geometry_profile_for_similarity_index: true
+    auto_promote_to_verified: false
+    require_current_engineering_validation: true
+    require_license_evidence: true
+  generation:
+    prefer_existing_native_feature_tree: true
+    use_partforge_when_archetype_supported: true
+    fallback_to_feature_graph: true
+    primitive_block_substitution_for_real_parts: false
+    preserve_source_model: true
+  online_catalog:
+    role: "OPTIONAL_REFERENCE_ONLY"
+    enabled_by_default: false
+    paid_api_required: false
+    manual_download_only_when_user_requests_external_standard_or_brand_specific_part: true
+
 online_catalog:
   enabled_by_default: false
   provider_adapters: "explicitly_injected"
