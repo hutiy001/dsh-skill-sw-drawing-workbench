@@ -1,6 +1,9 @@
 """D3-E offline tests for design-input baselines, route selection and task DAGs."""
+import json
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 
 SCRIPTS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
@@ -79,6 +82,27 @@ class ComponentDependencyTests(unittest.TestCase):
         bracket_first = next(item for item in result["tasks"]
                              if item["component_id"] == "bracket" and item["sequence"] == 1)
         self.assertIn(base_final, bracket_first["depends_on"])
+
+
+class DesignPlanCliTests(unittest.TestCase):
+    def test_cli_generates_plan_without_solidworks_or_library_roots(self):
+        request = base_request()
+        with tempfile.TemporaryDirectory() as root:
+            request_path = os.path.join(root, "design.json")
+            database_path = os.path.join(root, "workbench.sqlite3")
+            with open(request_path, "w", encoding="utf-8") as handle:
+                json.dump(request, handle)
+            script = os.path.join(SCRIPTS, "part_intelligence.py")
+            result = subprocess.run(
+                [sys.executable, script, "--db", database_path,
+                 "design-plan", "--request-json", request_path],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                universal_newlines=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertEqual(payload["plan_schema"], "swwb.design-workflow-plan.v1")
+            self.assertEqual(payload["execution_state"], "PLAN_ONLY")
 
 
 class RouteSelectionTests(unittest.TestCase):
