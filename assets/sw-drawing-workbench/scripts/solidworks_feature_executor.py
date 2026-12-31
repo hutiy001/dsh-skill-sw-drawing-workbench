@@ -183,7 +183,7 @@ def _sha256(path):
     return "sha256:" + digest.hexdigest()
 
 
-def execute_feature_graph(graph_path, output_path, part_template_path):
+def execute_feature_graph(graph_path, output_path, part_template_path, execution_context=None):
     """Build a new SLDPRT. Existing output files are never overwritten."""
     import sw_native
 
@@ -320,6 +320,7 @@ def execute_feature_graph(graph_path, output_path, part_template_path):
             "artifact_sha256": _sha256(output_path),
             "artifact_path": os.path.abspath(output_path),
             "solidworks_document_title": created_title,
+            "execution_context": execution_context or {},
             "criteria": validation.get("criteria"),
             "metrics": metrics,
             "validation": validation,
