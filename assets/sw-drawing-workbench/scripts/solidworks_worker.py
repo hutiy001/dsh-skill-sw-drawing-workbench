@@ -17,7 +17,7 @@ from swwb_core.worker_protocol import (
 )
 
 MAX_LOG_CHARS = 32 * 1024
-SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe"))
+SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part"))
 
 
 def _response(request_id, status, result=None, error=None):
@@ -104,6 +104,92 @@ def _validate_build_payload(payload):
                 or os.path.splitext(component_path)[1].lower() != ".sldprt"):
             raise ValueError("Every assembly component must be an existing .SLDPRT file")
     return recipe_path, output_path, roots, approval, context
+
+
+def _validate_feature_graph_payload(payload):
+    approval = payload.get("approval")
+    if not isinstance(approval, dict) or approval.get("approved") is not True:
+        raise ValueError("A positive workflow approval record is required")
+    for key in ("approval_ref", "reviewer", "plan_fingerprint"):
+        if not isinstance(approval.get(key), str) or not approval[key].strip():
+            raise ValueError("Approval field is required: " + key)
+    context = payload.get("workflow_context")
+    if not isinstance(context, dict):
+        raise ValueError("Database-bound workflow_context is required")
+    for key in ("run_id", "task_id", "attempt_id", "worker_id", "input_fingerprint"):
+        if not isinstance(context.get(key), str) or not context[key].strip():
+            raise ValueError("Workflow context field is required: " + key)
+    roots = payload.get("allowed_roots")
+    if not isinstance(roots, list) or not roots:
+        raise ValueError("allowed_roots must be a non-empty list")
+    graph_path = _path_in_roots(payload.get("graph_path"), roots, True)
+    if not os.path.isfile(graph_path) or os.path.splitext(graph_path)[1].lower() != ".json":
+        raise ValueError("graph_path must be an existing JSON file")
+    template_path = _path_in_roots(payload.get("part_template_path"), roots, True)
+    if (not os.path.isfile(template_path)
+            or os.path.splitext(template_path)[1].lower() not in (".prtdot", ".sldprt")):
+        raise ValueError("part_template_path must be an existing .PRTDOT or .SLDPRT file")
+    output_path = payload.get("output_path")
+    if not isinstance(output_path, str) or not output_path.strip():
+        raise ValueError("output_path is required")
+    output_path = os.path.abspath(output_path)
+    _path_in_roots(os.path.dirname(output_path), roots, True)
+    if os.path.exists(output_path):
+        raise ValueError("Refusing to overwrite an existing native part")
+    if os.path.splitext(output_path)[1].lower() != ".sldprt":
+        raise ValueError("output_path must end in .SLDPRT")
+    from swwb_core.feature_graph import FeatureGraphValidator
+    with open(graph_path, "r", encoding="utf-8") as handle:
+        graph = json.load(handle)
+    validated = FeatureGraphValidator().validate(graph)
+    supported = {"sketch_profile", "extrude", "cut_extrude"}
+    unsupported = sorted(set(node["operation"] for node in validated["graph"]["nodes"]) - supported)
+    if unsupported:
+        raise ValueError("G2 does not support Feature Graph operations: " + ", ".join(unsupported))
+    return graph_path, output_path, template_path, approval, context
+
+
+def _run_feature_graph_part(payload):
+    graph_path, output_path, template_path, approval, context = _validate_feature_graph_payload(payload)
+    if os.name != "nt":
+        return "BLOCKED", {}, {
+            "code": "SOLIDWORKS_WINDOWS_REQUIRED",
+            "message": "SolidWorks COM execution is supported only on Windows",
+        }
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import comtypes
+    comtypes.CoInitialize()
+    captured = io.StringIO()
+    try:
+        import solidworks_feature_executor
+        with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(captured):
+            result = solidworks_feature_executor.execute_feature_graph(
+                graph_path, output_path, template_path,
+            )
+        artifact = result.get("artifact") or {}
+        if (result.get("execution_state") != "SUCCEEDED"
+                or artifact.get("saved_verified") is not True
+                or not os.path.isfile(output_path) or os.path.getsize(output_path) <= 0):
+            return "FAILED", {"executor_result": result}, {
+                "code": "FEATURE_GRAPH_NATIVE_VERIFICATION_FAILED",
+                "message": "Native Feature Graph executor did not pass saved-part verification",
+            }
+        artifact.update({
+            "approval_ref": approval["approval_ref"],
+            "reviewer": approval["reviewer"],
+            "plan_fingerprint": approval["plan_fingerprint"],
+            "workflow_context": context,
+        })
+        result["artifact"] = artifact
+        result["log_tail"] = captured.getvalue()[-MAX_LOG_CHARS:]
+        return "SUCCEEDED", result, None
+    finally:
+        try:
+            comtypes.CoUninitialize()
+        except Exception:
+            pass
 
 
 def _sha256_file(path):
@@ -204,6 +290,8 @@ def dispatch(request):
             status, result, error = _run_probe()
         elif operation == "build_assembly_recipe":
             status, result, error = _run_assembly_recipe(request["payload"])
+        elif operation == "build_feature_graph_part":
+            status, result, error = _run_feature_graph_part(request["payload"])
         else:
             status, result, error = "BLOCKED", {}, {
                 "code": "WORKER_OPERATION_UNSUPPORTED",
