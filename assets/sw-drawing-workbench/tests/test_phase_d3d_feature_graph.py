@@ -99,13 +99,13 @@ class FeatureGraphValidationTests(unittest.TestCase):
 
     def test_degree_angle_normalized_to_radians(self):
         graph = sample_graph()
-        graph["nodes"][1]["parameters"]["depth"] = {
+        graph["nodes"][1]["parameters"] = {"angle": {
             "value": 180, "unit": "deg"
-        }
+        }}
         graph["nodes"][1]["operation"] = "revolve"
         normalized = self.validator.validate(graph)["graph"]
         self.assertAlmostEqual(
-            normalized["nodes"][1]["parameters"]["depth"]["value"], 3.141592653589793
+            normalized["nodes"][1]["parameters"]["angle"]["value"], 3.141592653589793
         )
 
 
