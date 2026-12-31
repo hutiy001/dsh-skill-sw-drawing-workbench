@@ -331,6 +331,21 @@ class FeatureGraphWorkerBoundaryTests(unittest.TestCase):
             solidworks_worker._validate_feature_graph_payload(self.payload())
         self.assertIn("explicit sketch_profile.geometry", str(caught.exception))
 
+    def test_rejects_unconsumed_sketch_profile_before_com(self):
+        graph = valid_graph()
+        graph["nodes"].append({
+            "id": "unused-profile", "operation": "sketch_profile",
+            "parameters": {}, "depends_on": [], "references": [],
+            "geometry": {"plane": "Top Plane",
+                         "profile": {"type": "circle", "diameter_mm": 5}},
+            "provenance": {"source": "test"},
+        })
+        with open(self.graph_path, "w", encoding="utf-8") as handle:
+            json.dump(graph, handle)
+        with self.assertRaises(ValueError) as caught:
+            solidworks_worker._validate_feature_graph_payload(self.payload())
+        self.assertIn("exactly one extrude/cut_extrude", str(caught.exception))
+
     def test_rejects_existing_output(self):
         with open(self.output_path, "wb") as handle:
             handle.write(b"do-not-overwrite")
