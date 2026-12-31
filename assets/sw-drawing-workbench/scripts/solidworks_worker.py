@@ -87,6 +87,23 @@ def _validate_build_payload(payload):
         raise ValueError("output_path must end in .SLDASM")
     with open(recipe_path, "r", encoding="utf-8") as handle:
         recipe = json.load(handle)
+    from swwb_core.assembly_validation import validate_assembly_recipe
+    assembly_contract = validate_assembly_recipe(
+        recipe, allowed_roots=roots, require_files=True,
+    )
+    # The builder writes these fixed-name run artifacts. A unique run directory
+    # is mandatory: never overwrite another attempt's evidence or recovery copy.
+    output_dir = os.path.dirname(output_path)
+    reserved = (
+        os.path.join(output_dir, "review", "native_build.json"),
+        os.path.join(output_dir, "logs", "vba_exec.log"),
+        os.path.join(output_dir, "logs", "_early.SLDASM"),
+        os.path.join(output_dir, "_verify_copy.SLDASM"),
+    )
+    collisions = [path for path in reserved if os.path.exists(path)]
+    if collisions:
+        raise ValueError("Assembly run directory contains reserved prior artifacts: "
+                         + ", ".join(collisions))
     base = recipe.get("base") or {}
     if not base.get("path"):
         raise ValueError("Assembly recipe base.path is required")
@@ -103,7 +120,7 @@ def _validate_build_payload(payload):
         if (not os.path.isfile(component_path)
                 or os.path.splitext(component_path)[1].lower() != ".sldprt"):
             raise ValueError("Every assembly component must be an existing .SLDPRT file")
-    return recipe_path, output_path, roots, approval, context
+    return recipe_path, output_path, roots, approval, context, assembly_contract
 
 
 def _validate_feature_graph_payload(payload):
@@ -265,7 +282,7 @@ def _run_probe():
 
 
 def _run_assembly_recipe(payload):
-    recipe_path, output_path, roots, approval, context = _validate_build_payload(payload)
+    recipe_path, output_path, roots, approval, context, assembly_contract = _validate_build_payload(payload)
     if os.name != "nt":
         return "BLOCKED", {}, {
             "code": "SOLIDWORKS_WINDOWS_REQUIRED",
@@ -313,9 +330,11 @@ def _run_assembly_recipe(payload):
             "reviewer": approval["reviewer"],
             "plan_fingerprint": approval["plan_fingerprint"],
             "workflow_context": context,
+            "assembly_contract": assembly_contract,
         }
         return "SUCCEEDED", {
             "artifact": artifact, "builder_summary": summary,
+            "assembly_contract": assembly_contract,
             "log_tail": captured.getvalue()[-MAX_LOG_CHARS:],
         }, None
     finally:
