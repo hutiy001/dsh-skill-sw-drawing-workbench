@@ -453,6 +453,37 @@ class PhaseCTests(unittest.TestCase):
         self.assertEqual(updated["status"], "STALE")
         self.assertEqual(second["scan_mode"], "FULL")
 
+    def test_library_root_can_move_while_preserving_asset_identity(self):
+        original = os.path.join(self.root, "movable-library")
+        moved = os.path.join(self.root, "moved-library")
+        os.makedirs(original)
+        part_path = os.path.join(original, "bracket.SLDPRT")
+        with open(part_path, "wb") as handle:
+            handle.write(b"bracket-native")
+        root = self.library.register_library_root(original)
+        self.library.scan_library_root(root["root_id"], confirm=True)
+        file_row = self.store.connection.execute(
+            "SELECT * FROM physical_files WHERE path=?", (part_path,)
+        ).fetchone()
+        asset_id = self.store.get_row(
+            "asset_revisions", "asset_revision_id", file_row["asset_revision_id"]
+        )["asset_id"]
+        os.rename(original, moved)
+        result = self.library.update_library_root_path(root["root_id"], moved)
+        self.assertEqual(result["rebound_files"], 1)
+        new_path = os.path.join(moved, "bracket.SLDPRT")
+        updated_file = self.store.get_row("physical_files", "file_id", file_row["file_id"])
+        self.assertEqual(updated_file["path"], new_path)
+        self.assertEqual(updated_file["content_hash"], file_row["content_hash"])
+        self.assertEqual(
+            self.store.get_row("asset_revisions", "asset_revision_id",
+                               file_row["asset_revision_id"])["asset_id"],
+            asset_id,
+        )
+        self.assertNotIn(os.path.realpath(original), self.library.allowed_roots)
+        self.assertIn(os.path.realpath(moved), self.library.allowed_roots)
+        self.assertEqual(self.library.preview_library_scan(root["root_id"])["file_count"], 1)
+
     def test_multiple_library_roots_can_be_registered_and_disabled_without_deleting_assets(self):
         first = os.path.join(self.root, "library-one")
         second = os.path.join(self.root, "library-two")
