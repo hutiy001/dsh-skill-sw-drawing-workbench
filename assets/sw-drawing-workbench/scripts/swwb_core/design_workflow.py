@@ -407,12 +407,40 @@ class DesignWorkflowPlanner(object):
                     },
                 },
             })
+            repair_plan_id = "assembly.04.plan_repairs"
+            repair_plan_path = os.path.join(
+                os.path.dirname(os.path.abspath(assembly_execution["output_path"])),
+                "review", "assembly_repair_plan.json",
+            )
+            tasks.append({
+                "task_id": repair_plan_id, "component_id": "ASSEMBLY",
+                "sequence": 4, "kind": "PLAN_ASSEMBLY_REPAIRS",
+                "title": "Analyze G5 evidence and create conservative, non-mutating repair proposals",
+                "depends_on": [quality_id],
+                "approval_required": False,
+                "state": "READY_AFTER_DEPENDENCIES",
+                "execution_state": "PLAN_ONLY",
+                "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+                "worker_request": {
+                    "operation": "plan_assembly_repairs",
+                    "payload": {
+                        "assembly_path": os.path.abspath(assembly_execution["output_path"]),
+                        "quality_report_path": report_path,
+                        "output_path": repair_plan_path,
+                        "allowed_roots": copy.deepcopy(assembly_execution["allowed_roots"]),
+                        "policy": copy.deepcopy(assembly_execution.get("repair_policy") or {}),
+                    },
+                },
+            })
             assembly_plan = {
                 "assembly_id": design_id + ".assembly",
                 "review_task_id": review_id,
                 "build_task_id": build_id,
                 "quality_task_id": quality_id,
                 "quality_report_path": report_path,
+                "repair_plan_task_id": repair_plan_id,
+                "repair_plan_path": repair_plan_path,
+                "repair_execution_state": "NOT_IMPLEMENTED_NATIVE_BACKEND_REQUIRED",
                 "depends_on_component_tasks": upstream,
                 "execution_state": "PLAN_ONLY",
                 "machine_validation_state": "MACHINE_VALIDATION_PENDING",
@@ -426,6 +454,9 @@ class DesignWorkflowPlanner(object):
                     "component_constraint_status_captured",
                     "mate_feature_errors_captured",
                     "quality_report_persisted_with_provenance",
+                    "evidence_bound_repair_plan_persisted",
+                    "repair_proposals_require_independent_approval",
+                    "copy_on_write_and_full_g5_post_repair_gate_required",
                 ],
                 "deferred_acceptance": [
                     "exact_motion_study_degrees_of_freedom",
