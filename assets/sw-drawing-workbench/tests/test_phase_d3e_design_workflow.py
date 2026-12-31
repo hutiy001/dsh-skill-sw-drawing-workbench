@@ -27,7 +27,8 @@ def base_request():
             {"component_id": "base", "name": "Base plate",
              "depends_on": [], "partforge_supported": False},
             {"component_id": "bracket", "name": "Mounting bracket",
-             "depends_on": ["base"], "partforge_supported": True},
+             "depends_on": ["base"], "partforge_supported": True,
+             "partforge_archetype": "hex_bolt"},
         ],
     }
 
@@ -49,6 +50,14 @@ class DesignInputGateTests(unittest.TestCase):
     def test_requirement_without_stable_id_and_text_is_rejected(self):
         request = base_request()
         request["design_input"]["requirements"] = [{"text": "load"}]
+        with self.assertRaises(DesignWorkflowError):
+            DesignWorkflowPlanner().plan(request)
+
+    def test_duplicate_requirement_ids_are_rejected(self):
+        request = base_request()
+        request["design_input"]["requirements"].append(
+            {"id": "REQ-1", "text": "duplicate ID"}
+        )
         with self.assertRaises(DesignWorkflowError):
             DesignWorkflowPlanner().plan(request)
 
@@ -106,11 +115,17 @@ class DesignPlanCliTests(unittest.TestCase):
 
 
 class RouteSelectionTests(unittest.TestCase):
-    def test_partforge_route_requires_explicit_support(self):
+    def test_partforge_route_requires_explicit_support_and_archetype(self):
         result = DesignWorkflowPlanner().plan(base_request())
         routes = {item["component_id"]: item["route"] for item in result["components"]}
         self.assertEqual(routes["base"], "FEATURE_GRAPH_AUTHORING_REQUIRED")
         self.assertEqual(routes["bracket"], "PARTFORGE_CANDIDATE")
+        request = base_request()
+        del request["components"][1]["partforge_archetype"]
+        result = DesignWorkflowPlanner().plan(request)
+        route = next(item["route"] for item in result["components"]
+                     if item["component_id"] == "bracket")
+        self.assertEqual(route, "FEATURE_GRAPH_AUTHORING_REQUIRED")
 
     def test_feature_graph_route_validates_graph_before_planning(self):
         request = base_request()
