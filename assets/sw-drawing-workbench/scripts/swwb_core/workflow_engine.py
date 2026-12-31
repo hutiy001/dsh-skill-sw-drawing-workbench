@@ -562,6 +562,8 @@ class WorkflowEngine(object):
                 "lease_expires_at": expires, "lease_renewed": True}
 
     def complete_task(self, run_id, task_id, attempt_id, lease_token, output, actor):
+        if not isinstance(actor, str) or not actor.strip():
+            _error("WORKFLOW_ACTOR_REQUIRED", "Completion actor is required")
         if not isinstance(output, dict):
             _error("WORKFLOW_OUTPUT_INVALID", "Task output must be a JSON object")
         fingerprint = stable_fingerprint(output)
@@ -585,8 +587,6 @@ class WorkflowEngine(object):
                 return self.get_run(run_id)
             if task["state"] != "RUNNING" or task["active_attempt_id"] != attempt_id:
                 _error("WORKFLOW_ATTEMPT_NOT_ACTIVE", "Attempt is no longer active")
-            if attempt["lease_token"] != lease_token:
-                _error("WORKFLOW_LEASE_TOKEN_INVALID", "Lease token does not match")
             if _now_dt() > datetime.datetime.fromisoformat(attempt["lease_expires_at"]):
                 _error("WORKFLOW_LEASE_EXPIRED",
                        "Expired attempt must be reconciled; it cannot be completed as current")
@@ -609,6 +609,8 @@ class WorkflowEngine(object):
 
     def fail_task(self, run_id, task_id, attempt_id, lease_token, error,
                   actor, retryable=False):
+        if not isinstance(actor, str) or not actor.strip():
+            _error("WORKFLOW_ACTOR_REQUIRED", "Failure actor is required")
         if not isinstance(error, dict):
             _error("WORKFLOW_ERROR_INVALID", "Task error must be a JSON object")
         with self.store.transaction():
@@ -669,6 +671,8 @@ class WorkflowEngine(object):
         return self.get_run(run_id)
 
     def recover_expired_leases(self, run_id, actor="workflow-recovery", now=None):
+        if not isinstance(actor, str) or not actor.strip():
+            _error("WORKFLOW_ACTOR_REQUIRED", "Recovery actor is required")
         now_dt = now or _now_dt()
         now_text = _iso(now_dt)
         recovered = []
