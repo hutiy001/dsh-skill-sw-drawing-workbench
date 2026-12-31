@@ -101,6 +101,42 @@ asset_library:
     require_reference_rebind_evidence: true
     require_independent_validation: true
 
+online_catalog:
+  enabled_by_default: false
+  provider_adapters: "explicitly_injected"
+  provider_priority:
+    - "MANUFACTURER"
+    - "AUTHORIZED_DISTRIBUTOR"
+    - "SUPPLIER_CATALOG"
+    - "AGGREGATOR"
+    - "COMMUNITY"
+  initial_targets:
+    traceparts:
+      mode: "authorized_api_only"
+      enabled: false
+      requires_api_key: true
+      requires_explicit_identity_consent: true
+      default_download: "blocked"
+    3dfindit:
+      mode: "official_portal_user_handoff"
+      enabled: false
+      scraping: false
+  license:
+    default_state: "UNKNOWN"
+    require_human_review: true
+    require_evidence_reference: true
+    allow_download_only_for: ["ALLOWED_FOR_LOCAL_CAD"]
+    redistribution_permission_inferred: false
+  download:
+    transport: "host_injected"
+    require_https: true
+    require_same_host_redirect: true
+    max_bytes: 262144000
+    staging_status: "STAGED_QUARANTINED"
+    auto_extract_archives: false
+    auto_open_in_solidworks: false
+    auto_mark_verified: false
+
 paths:
   run_root: "C:/cad/run"
   quarantine: "C:/cad/run/quarantine"
