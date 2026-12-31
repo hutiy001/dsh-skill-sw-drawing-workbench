@@ -84,7 +84,11 @@ def analyze(path):
     if doc is None:
         raise RuntimeError("SolidWorks did not expose an active part document")
     title = str(native._prop(doc, "GetTitle") or os.path.basename(path))
-    bodies = native._bodies(doc)
+    try:
+        part = doc.QueryInterface(native.load_typelib().IPartDoc)
+    except Exception:
+        part = doc
+    bodies = native._bodies(part)
     if not bodies:
         raise RuntimeError("SolidWorks returned no solid or surface bodies")
     boxes = []
