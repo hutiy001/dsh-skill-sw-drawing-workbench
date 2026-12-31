@@ -91,12 +91,11 @@ class FeatureGraphG2ValidationTests(unittest.TestCase):
             self.validator.validate(graph)
         self.assertEqual(caught.exception.code, "FEATURE_GRAPH_PROFILE_DIMENSION_INVALID")
 
-    def test_rejects_extrude_without_sketch_dependency(self):
+    def test_legacy_graph_without_execution_geometry_remains_validatable(self):
         graph = valid_graph()
-        graph["nodes"][1]["depends_on"] = []
-        with self.assertRaises(FeatureGraphError) as caught:
-            self.validator.validate(graph)
-        self.assertEqual(caught.exception.code, "FEATURE_GRAPH_PROFILE_DEPENDENCY_REQUIRED")
+        graph["nodes"][0].pop("geometry")
+        result = self.validator.validate(graph)
+        self.assertEqual(result["topological_order"], ["base-profile", "base-extrude"])
 
     def test_rejects_geometry_on_non_sketch_node(self):
         graph = valid_graph()
@@ -269,6 +268,24 @@ class FeatureGraphWorkerBoundaryTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             solidworks_worker._validate_feature_graph_payload(self.payload())
         self.assertIn("fillet", str(caught.exception))
+
+    def test_rejects_extrude_without_explicit_sketch_dependency_before_com(self):
+        graph = valid_graph()
+        graph["nodes"][1]["depends_on"] = []
+        with open(self.graph_path, "w", encoding="utf-8") as handle:
+            json.dump(graph, handle)
+        with self.assertRaises(ValueError) as caught:
+            solidworks_worker._validate_feature_graph_payload(self.payload())
+        self.assertIn("exactly one sketch_profile", str(caught.exception))
+
+    def test_rejects_legacy_sketch_without_execution_geometry_before_com(self):
+        graph = valid_graph()
+        graph["nodes"][0].pop("geometry")
+        with open(self.graph_path, "w", encoding="utf-8") as handle:
+            json.dump(graph, handle)
+        with self.assertRaises(ValueError) as caught:
+            solidworks_worker._validate_feature_graph_payload(self.payload())
+        self.assertIn("explicit sketch_profile.geometry", str(caught.exception))
 
     def test_rejects_existing_output(self):
         with open(self.output_path, "wb") as handle:
