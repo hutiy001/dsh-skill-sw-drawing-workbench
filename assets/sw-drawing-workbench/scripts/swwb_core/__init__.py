@@ -25,6 +25,8 @@ from .feature_graph import (FeatureGraphError, FeatureGraphValidator, FeatureGra
 from .reference_rebind import ReferenceRebindError, ReferenceRebindService
 from .engineering_acceptance import EngineeringAcceptanceService
 from .fmea import generate_fmea
+from .feature_edit_pipeline import FeatureEditPlanError, FeatureEditPlanner
+from .native_step_export import NativeStepExportError, NativeStepExportService
 
 __all__ = [
     "API_VERSION",
@@ -66,6 +68,10 @@ __all__ = [
     "ReferenceRebindService",
     "EngineeringAcceptanceService",
     "generate_fmea",
+    "FeatureEditPlanError",
+    "FeatureEditPlanner",
+    "NativeStepExportError",
+    "NativeStepExportService",
     "validate_dimension_changes",
     "sha256_file",
 ]
