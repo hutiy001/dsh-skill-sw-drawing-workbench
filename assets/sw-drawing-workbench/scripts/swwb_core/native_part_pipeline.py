@@ -108,7 +108,7 @@ class NativePartDerivationService:
         ))
 
     def plan(self, source_asset_revision_id, source_file_id, output_dir,
-             output_name, dimension_changes):
+             output_name, dimension_changes, configuration_name):
         revision = self.store.get_row("asset_revisions", "asset_revision_id",
                                       source_asset_revision_id)
         if not revision or revision["status"] != "ACTIVE":
@@ -135,6 +135,10 @@ class NativePartDerivationService:
             raise WorkbenchError("NATIVE_PART_SOURCE_HASH_MISMATCH",
                                  "Source changed after indexing; rescan and review before editing",
                                  category=ErrorCategory.SECURITY)
+        if not isinstance(configuration_name, str) or not configuration_name.strip():
+            raise WorkbenchError("NATIVE_PART_CONFIGURATION_REQUIRED",
+                                 "The target SolidWorks configuration must be named explicitly",
+                                 category=ErrorCategory.INPUT)
         if not _valid_filename(output_name.strip() if isinstance(output_name, str) else output_name):
             raise WorkbenchError("NATIVE_PART_OUTPUT_NAME_INVALID",
                                  "Output name must be a plain filename without path separators",
@@ -163,14 +167,16 @@ class NativePartDerivationService:
             "source_content_hash": source_hash, "output_path": output_path,
             "output_name": os.path.splitext(name)[0],
             "dimension_changes": validate_dimension_changes(dimension_changes),
+            "configuration_name": configuration_name.strip(),
             "operation": "COPY_ON_WRITE_NAMED_DRIVING_DIMENSION_EDIT",
             "source_modified": False, "requires_solidworks_2024": True,
         }
 
     def execute(self, source_asset_revision_id, source_file_id, output_dir,
-                output_name, dimension_changes, actor="native-part-deriver"):
+                output_name, dimension_changes, configuration_name,
+                actor="native-part-deriver"):
         plan = self.plan(source_asset_revision_id, source_file_id, output_dir,
-                         output_name, dimension_changes)
+                         output_name, dimension_changes, configuration_name)
         if os.name != "nt":
             raise WorkbenchError("SOLIDWORKS_GEOMETRY_WINDOWS_REQUIRED",
                                  "Native SLDPRT editing requires Windows and SolidWorks 2024",
@@ -186,6 +192,7 @@ class NativePartDerivationService:
             shutil.copy2(plan["source_path"], stage_path)
             with open(request_path, "w", encoding="utf-8") as handle:
                 json.dump({"input_path": stage_path, "output_path": plan["output_path"],
+                           "configuration_name": plan["configuration_name"],
                            "dimensions": plan["dimension_changes"]}, handle, ensure_ascii=False)
             try:
                 completed = subprocess.run(
