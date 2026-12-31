@@ -155,6 +155,36 @@ part_intelligence:
     require_build123d_for_catalog: false
     classifier_is_advisory: true
     automatic_forge_from_classifier: false
+  native_derivation:
+    enabled: true
+    source_lifecycle_required: "VERIFIED"
+    source_revision_required: "CURRENT_ACTIVE"
+    source_format_required: "SLDPRT"
+    source_hash_recheck_before_after: true
+    strategy: "COPY_ON_WRITE_STAGED_COPY"
+    edit_scope: "EXPLICIT_NAMED_DRIVING_DIMENSIONS_ONLY"
+    require_expected_current_baseline: true
+    require_engineering_min_max_bounds: true
+    dimension_unit: "mm"
+    target_must_be_finite_positive: true
+    output_inside_registered_root_only: true
+    refuse_existing_output: true
+    rebuild_and_readback_required: true
+    child_lifecycle_status: "UNVERIFIED"
+    source_file_must_remain_unchanged: true
+  partforge_generation:
+    enabled: true
+    worker_isolated: true
+    generator: "EXISTING_PARTFORGE_BUILD123D"
+    intermediate_format: "STEP"
+    native_conversion: "SOLIDWORKS_2024"
+    output_format: "SLDPRT"
+    output_inside_registered_root_only: true
+    refuse_existing_output: true
+    preserve_partforge_manifest: true
+    imported_step_has_native_parametric_history: false
+    child_lifecycle_status: "UNVERIFIED"
+    automatic_engineering_verification: false
   online_catalog:
     role: "OPTIONAL_REFERENCE_ONLY"
     enabled_by_default: false
