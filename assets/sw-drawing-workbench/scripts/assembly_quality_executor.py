@@ -133,6 +133,11 @@ def collect_assembly_quality(sw, doc, asm):
                 raise RuntimeError("Cannot set required interference option: " + key)
     if _read(manager, "TreatCoincidenceAsInterference") is not False:
         raise RuntimeError("Cannot verify contact-exclusion setting")
+    native_interference_count = manager.GetInterferenceCount()
+    if (isinstance(native_interference_count, bool)
+            or not isinstance(native_interference_count, (int, float))
+            or int(native_interference_count) < 0):
+        raise RuntimeError("SolidWorks returned an invalid interference count")
     raw_interferences = manager.GetInterferences()
     if raw_interferences is None:
         raw_interferences = []
@@ -141,6 +146,8 @@ def collect_assembly_quality(sw, doc, asm):
             raw_interferences = list(raw_interferences)
         except Exception:
             raw_interferences = [raw_interferences]
+    if len(raw_interferences) != int(native_interference_count):
+        raise RuntimeError("Interference count and returned result array do not match")
     interferences = []
     for item in raw_interferences:
         volume_m3 = _read(item, "Volume", None)
