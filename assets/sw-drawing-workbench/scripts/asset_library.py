@@ -91,6 +91,8 @@ def main(argv=None):
     scan.add_argument("--root-id", required=True)
     scan.add_argument("--confirm", action="store_true",
                       help="Required acknowledgement after reviewing scan-preview")
+    scan.add_argument("--full", action="store_true",
+                      help="Re-hash every supported file instead of using size/mtime fast checks")
 
     args = parser.parse_args(argv)
     if not args.command:
@@ -140,7 +142,9 @@ def main(argv=None):
             _json_print(library.preview_library_scan(args.root_id))
             return 0
         if args.command == "scan":
-            _json_print(library.scan_library_root(args.root_id, confirm=args.confirm))
+            _json_print(library.scan_library_root(
+                args.root_id, confirm=args.confirm, full=args.full,
+            ))
             return 0
         if args.command == "search":
             _json_print({
