@@ -138,6 +138,31 @@ class WorkbenchStore:
                 CREATE INDEX IF NOT EXISTS idx_assets_owner
                     ON assets(owner_project_id, scope);
 
+                CREATE TABLE IF NOT EXISTS library_roots (
+                    root_id TEXT PRIMARY KEY,
+                    path TEXT NOT NULL UNIQUE,
+                    label TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+                    scan_mode TEXT NOT NULL DEFAULT 'INCREMENTAL'
+                        CHECK(scan_mode IN ('FULL','INCREMENTAL')),
+                    last_scan_at TEXT,
+                    last_scan_summary_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_library_roots_enabled
+                    ON library_roots(enabled, path);
+
+                CREATE TABLE IF NOT EXISTS library_scan_runs (
+                    scan_id TEXT PRIMARY KEY,
+                    root_id TEXT NOT NULL REFERENCES library_roots(root_id),
+                    status TEXT NOT NULL CHECK(status IN ('PREVIEWED','COMPLETED','FAILED')),
+                    summary_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_library_scan_runs_root
+                    ON library_scan_runs(root_id, created_at);
+
                 CREATE TABLE IF NOT EXISTS asset_revisions (
                     asset_revision_id TEXT PRIMARY KEY,
                     asset_id TEXT NOT NULL REFERENCES assets(asset_id),
