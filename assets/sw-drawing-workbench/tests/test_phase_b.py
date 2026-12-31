@@ -255,6 +255,57 @@ class PhaseBTests(unittest.TestCase):
         }
         self.assertTrue(registry.validate(revision_schema, revision_payload))
 
+        self.register_artifact("ART-SCHEMA", "schema.txt", "schema")
+        artifact_schema = registry.load("artifact.v1.json")
+        artifact = self.store.get_row("artifacts", "artifact_id", "ART-SCHEMA")
+        artifact_payload = {
+            "artifact_id": artifact["artifact_id"],
+            "project_id": artifact["project_id"],
+            "revision_id": artifact["revision_id"],
+            "artifact_type": artifact["artifact_type"],
+            "path": artifact["path"],
+            "content_hash": artifact["content_hash"],
+            "producer": artifact["producer"],
+            "status": artifact["status"],
+            "metadata": json.loads(artifact["metadata_json"]),
+        }
+        self.assertTrue(registry.validate(artifact_schema, artifact_payload))
+
+        evidence_schema = registry.load("evidence.v1.json")
+        evidence = self.evidence.record(
+            "EVD-SCHEMA", "PRJ-001", self.revision["revision_id"], "schema-check",
+            "PASS", "verifier", "schema-validation", "test-1", {"valid": True},
+            subject_artifact_id="ART-SCHEMA",
+        )
+        evidence_payload = {
+            "evidence_id": evidence["evidence_id"],
+            "project_id": evidence["project_id"],
+            "revision_id": evidence["revision_id"],
+            "check_id": evidence["check_id"],
+            "subject_artifact_id": evidence["subject_artifact_id"],
+            "subject_artifact_hash": evidence["subject_artifact_hash"],
+            "baseline_fingerprint": evidence["baseline_fingerprint"],
+            "status": evidence["status"],
+            "producer": evidence["producer"],
+            "method": evidence["method"],
+            "tool_version": evidence["tool_version"],
+            "result": json.loads(evidence["result_json"]),
+            "input_refs": json.loads(evidence["input_refs_json"]),
+        }
+        self.assertTrue(registry.validate(evidence_schema, evidence_payload))
+
+        edge_schema = registry.load("dependency-edge.v1.json")
+        self.assertTrue(registry.validate(edge_schema, {
+            "upstream_id": "ART-SCHEMA", "downstream_id": "EVD-SCHEMA",
+            "relation": "evidence_input",
+        }))
+        event_schema = registry.load("event.v1.json")
+        self.assertTrue(registry.validate(event_schema, {
+            "event_id": "EVT-TEST", "event_type": "TEST_EVENT",
+            "project_id": "PRJ-001", "revision_id": self.revision["revision_id"],
+            "actor": "test", "payload": {"ok": True},
+        }))
+
 
 if __name__ == "__main__":
     unittest.main()
