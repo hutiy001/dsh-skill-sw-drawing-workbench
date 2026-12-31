@@ -39,6 +39,15 @@ class ArtifactRegistry:
         now = utc_now()
         details = dict(metadata or {})
         details["source_refs"] = list(source_refs or [])
+        dependency_ids = list(dict.fromkeys(dependencies or []))
+        for dependency_id in dependency_ids:
+            dependency = (self.store.get_row("artifacts", "artifact_id", dependency_id)
+                          or self.store.get_row("evidence", "evidence_id", dependency_id))
+            if not dependency or dependency["project_id"] != project_id:
+                raise WorkbenchError("ARTIFACT_DEPENDENCY_INVALID",
+                                     "Artifact dependency is missing or belongs to another project",
+                                     category=ErrorCategory.VALIDATION,
+                                     details={"dependency_id": dependency_id})
         with self.store.transaction():
             self.store.connection.execute(
                 "INSERT INTO artifacts(artifact_id,project_id,revision_id,artifact_type,path,"
@@ -47,13 +56,17 @@ class ArtifactRegistry:
                 (artifact_id, project_id, revision_id, artifact_type, full_path,
                  content_hash, producer, "ACTIVE", json_dumps(details), now, now),
             )
+            for dependency_id in dependency_ids:
+                self.store.connection.execute(
+                    "INSERT INTO dependency_edges(upstream_id,downstream_id,relation,created_at) "
+                    "VALUES(?,?,?,?)",
+                    (dependency_id, artifact_id, "depends_on", now),
+                )
             self.store.emit_event(
                 "EVT-" + uuid.uuid4().hex, "ARTIFACT_REGISTERED", project_id, revision_id,
                 actor, {"artifact_id": artifact_id, "content_hash": content_hash,
-                        "artifact_type": artifact_type},
+                        "artifact_type": artifact_type, "dependencies": dependency_ids},
             )
-        for dependency_id in (dependencies or []):
-            self.graph.add_dependency(dependency_id, artifact_id)
         return self.store.get_row("artifacts", "artifact_id", artifact_id)
 
     def refresh_hash(self, artifact_id, actor="artifact-registry"):
