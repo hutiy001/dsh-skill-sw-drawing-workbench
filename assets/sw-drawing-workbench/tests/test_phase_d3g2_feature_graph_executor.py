@@ -151,12 +151,25 @@ class DesignWorkflowNativeTaskTests(unittest.TestCase):
         self.assertTrue(task["approval_required"])
         self.assertEqual(task["worker_request"]["operation"], "build_feature_graph_part")
         self.assertEqual(task["worker_request"]["payload"]["graph_path"], native["graph_path"])
+        self.assertTrue(task["worker_request"]["payload"]["require_geometry_validation"])
 
     def test_planner_keeps_legacy_plan_only_route_without_native_paths(self):
         plan = DesignWorkflowPlanner().plan(self.request(None))
         kinds = [item["kind"] for item in plan["tasks"]]
         self.assertIn("EXECUTE_FEATURE_GRAPH", kinds)
         self.assertNotIn("BUILD_FEATURE_GRAPH_PART", kinds)
+
+    def test_planner_rejects_native_execution_without_acceptance_criteria(self):
+        request = self.request({
+            "graph_path": "C:/work/bracket.graph.json",
+            "part_template_path": "C:/templates/part.prtdot",
+            "output_path": "C:/work/bracket.SLDPRT",
+            "allowed_roots": ["C:/work", "C:/templates"],
+        })
+        request["components"][0]["feature_graph"].pop("acceptance_criteria")
+        with self.assertRaises(DesignWorkflowError) as caught:
+            DesignWorkflowPlanner().plan(request)
+        self.assertEqual(caught.exception.code, "DESIGN_GEOMETRY_ACCEPTANCE_REQUIRED")
 
     def test_planner_rejects_incomplete_native_execution_paths(self):
         with self.assertRaises(DesignWorkflowError) as caught:
