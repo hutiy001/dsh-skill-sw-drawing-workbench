@@ -326,14 +326,23 @@ class PartReuseService:
             raise WorkbenchError("GENERATED_PART_FORMAT_UNSUPPORTED",
                                  "Generated part must be SLDPRT or STEP",
                                  category=ErrorCategory.INPUT)
+        normalized_geometry = None
         if geometry_profile:
-            _normalize_bbox(geometry_profile.get("bbox_mm"))
+            normalized_geometry = dict(geometry_profile)
+            bbox_value = geometry_profile.get("bbox_mm")
+            if isinstance(bbox_value, dict):
+                bbox_value = [bbox_value.get("x"), bbox_value.get("y"), bbox_value.get("z")]
+            normalized_geometry["bbox_mm"] = _normalize_bbox(bbox_value)
             for key in ("volume_mm3", "surface_area_mm2"):
                 _finite_positive(geometry_profile.get(key), key)
             for key in ("solid_count", "face_count"):
                 if int(geometry_profile.get(key, 0)) <= 0:
                     raise WorkbenchError("PART_PROFILE_INVALID", key + " must be positive",
                                          category=ErrorCategory.INPUT)
+            confidence = float(geometry_profile.get("confidence", 0.75))
+            if not math.isfinite(confidence) or confidence < 0 or confidence > 1:
+                raise WorkbenchError("PART_PROFILE_INVALID", "confidence must be between 0 and 1",
+                                     category=ErrorCategory.INPUT)
         if interface_profile is not None and not isinstance(
                 interface_profile.get("interfaces") if isinstance(interface_profile, dict) else None,
                 list):
@@ -420,8 +429,8 @@ class PartReuseService:
         if geometry_profile:
             fingerprint = self.library.record_fingerprint(
                 "GENFP-" + uuid.uuid4().hex[:20].upper(), revision_id, "GEOMETRY",
-                geometry_profile, source="AI_GENERATED_GEOMETRY_ANALYSIS",
-                confidence=float(geometry_profile.get("confidence", 0.75)), actor=actor,
+                normalized_geometry, source="AI_GENERATED_GEOMETRY_ANALYSIS",
+                confidence=float(normalized_geometry.get("confidence", 0.75)), actor=actor,
             )
             fingerprints.append(fingerprint["fingerprint_id"])
         if interface_profile:
