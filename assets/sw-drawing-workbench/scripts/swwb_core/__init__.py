@@ -21,6 +21,7 @@ from .part_reuse import PartReuseService
 from .library_geometry import GeometryFingerprintService, SolidWorksNativePartBackend
 from .native_part_pipeline import NativePartDerivationService, validate_dimension_changes
 from .partforge_pipeline import PartForgeGenerationService
+from .feature_graph import (FeatureGraphError, FeatureGraphValidator, FeatureGraphPlanner, FeatureGraphSerializer)
 
 __all__ = [
     "API_VERSION",
@@ -54,6 +55,10 @@ __all__ = [
     "SolidWorksNativePartBackend",
     "NativePartDerivationService",
     "PartForgeGenerationService",
+    "FeatureGraphError",
+    "FeatureGraphValidator",
+    "FeatureGraphPlanner",
+    "FeatureGraphSerializer",
     "validate_dimension_changes",
     "sha256_file",
 ]
