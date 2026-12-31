@@ -33,6 +33,20 @@ metadata:
 > `run <script.py> --args...`。入口会自动固定 `PYTHONUTF8=1`，避免中文 Windows
 > 控制台把 `✓` / `↔` 打成 GBK 崩溃。
 >
+> **本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。先执行 root-add，再展示 scan-preview 的文件数、格式分布、候选分组和容量；用户明确确认后才能执行 scan --confirm。原始 CAD 文件只读，SQLite 索引位于独立工作状态目录。后续默认增量扫描；停用根目录只停止扫描，不删除索引或源文件。
+>
+> ```bash
+> PY="${DSH_SW_PYTHON:-python}"
+> T="${SKILL_ROOT:-<插件资源目录>}"
+> DB="<工作台状态目录>/workbench.sqlite3"
+> $PY $T/scripts/asset_library.py --db "$DB" root-add --path "<用户提供的模型库目录>"
+> $PY $T/scripts/asset_library.py --db "$DB" root-list
+> $PY $T/scripts/asset_library.py --db "$DB" scan-preview --root-id "<ROOT-ID>"
+> # 展示预览并取得用户确认后才执行：
+> $PY $T/scripts/asset_library.py --db "$DB" scan --root-id "<ROOT-ID>" --confirm
+> ```
+
+>
 > **DSH 模型调用策略（一律用当前会话选定的模型，2026-12-01 用户拍板）**：
 > SW 工作台**只使用用户在当前会话中选定的那一个模型**：用户选了什么就用什么——
 > 主力推理、API、视觉、本地模型视用户选择而定。
