@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - develop/v2.0.1
+      - develop/v2.1-phase-d
   pull_request:
     branches:
       - main
       - develop/v2.0.1
+      - develop/v2.1-phase-d
 
 concurrency:
   group: phase-a-${{ github.ref }}
