@@ -44,7 +44,9 @@ def _path_in_roots(path, roots, must_exist=False):
             continue
         canonical_root = os.path.realpath(os.path.abspath(root))
         try:
-            if os.path.commonpath([canonical_root, canonical]) == canonical_root:
+            root_cmp = os.path.normcase(canonical_root)
+            path_cmp = os.path.normcase(canonical)
+            if os.path.commonpath([root_cmp, path_cmp]) == root_cmp:
                 return canonical
         except ValueError:
             continue
