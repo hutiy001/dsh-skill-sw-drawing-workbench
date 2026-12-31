@@ -56,6 +56,9 @@ def _decode(value, default=None):
 def _validate_plan(plan):
     if not isinstance(plan, dict) or plan.get("plan_schema") != "swwb.design-workflow-plan.v1":
         _error("WORKFLOW_PLAN_INVALID", "Unsupported or missing design workflow plan schema")
+    if plan.get("execution_state") != "PLAN_ONLY" or plan.get("machine_validation_state") != "MACHINE_VALIDATION_PENDING":
+        _error("WORKFLOW_PLAN_STATE_INVALID",
+               "Imported plans must remain PLAN_ONLY / MACHINE_VALIDATION_PENDING")
     claimed = plan.get("plan_fingerprint")
     body = dict(plan)
     body.pop("plan_fingerprint", None)
@@ -318,9 +321,11 @@ class WorkflowEngine(object):
                 "SELECT * FROM workflow_runs WHERE idempotency_key=?", (idempotency_key,)
             ).fetchone()
             if existing:
-                if existing["plan_fingerprint"] != plan["plan_fingerprint"]:
+                if (existing["plan_fingerprint"] != plan["plan_fingerprint"]
+                        or existing["project_id"] != project_id
+                        or existing["revision_id"] != revision_id):
                     _error("WORKFLOW_IDEMPOTENCY_CONFLICT",
-                           "Idempotency key was already used with a different plan")
+                           "Idempotency key was already used with a different plan or project baseline")
                 existing_id = existing["run_id"]
             else:
                 self.store.connection.execute(
@@ -521,6 +526,41 @@ class WorkflowEngine(object):
             self._refresh_run(run_id)
             return None
 
+    def renew_lease(self, run_id, task_id, attempt_id, lease_token,
+                    actor, lease_seconds=None):
+        if not isinstance(actor, str) or not actor.strip():
+            _error("WORKFLOW_LEASE_ACTOR_REQUIRED", "Lease renewal actor is required")
+        lease_seconds = int(lease_seconds or self.default_lease_seconds)
+        if lease_seconds < 10 or lease_seconds > 3600:
+            _error("WORKFLOW_LEASE_INVALID", "Lease must be between 10 and 3600 seconds")
+        with self.store.transaction():
+            attempt = self.store.connection.execute(
+                "SELECT * FROM workflow_attempts WHERE attempt_id=? AND run_id=? AND task_id=?",
+                (attempt_id, run_id, task_id),
+            ).fetchone()
+            task = self.store.connection.execute(
+                "SELECT * FROM workflow_tasks WHERE run_id=? AND task_id=?",
+                (run_id, task_id),
+            ).fetchone()
+            if not attempt or not task or task["state"] != "RUNNING" or task["active_attempt_id"] != attempt_id:
+                _error("WORKFLOW_ATTEMPT_NOT_ACTIVE", "Attempt is no longer active")
+            if attempt["lease_token"] != lease_token:
+                _error("WORKFLOW_LEASE_TOKEN_INVALID", "Lease token does not match")
+            now = _now_dt()
+            if now > datetime.datetime.fromisoformat(attempt["lease_expires_at"]):
+                _error("WORKFLOW_LEASE_EXPIRED",
+                       "Expired lease cannot be renewed; reconcile the unknown outcome")
+            expires = _iso(now + datetime.timedelta(seconds=lease_seconds))
+            self.store.connection.execute(
+                "UPDATE workflow_attempts SET lease_expires_at=? WHERE attempt_id=?",
+                (expires, attempt_id),
+            )
+            self._event(run_id, task_id, "LEASE_RENEWED", actor, {
+                "attempt_id": attempt_id, "lease_expires_at": expires,
+            })
+        return {"run_id": run_id, "task_id": task_id, "attempt_id": attempt_id,
+                "lease_expires_at": expires, "lease_renewed": True}
+
     def complete_task(self, run_id, task_id, attempt_id, lease_token, output, actor):
         if not isinstance(output, dict):
             _error("WORKFLOW_OUTPUT_INVALID", "Task output must be a JSON object")
@@ -536,6 +576,8 @@ class WorkflowEngine(object):
             ).fetchone()
             if not attempt or not task:
                 _error("WORKFLOW_ATTEMPT_NOT_FOUND", "Unknown attempt or task")
+            if attempt["lease_token"] != lease_token:
+                _error("WORKFLOW_LEASE_TOKEN_INVALID", "Lease token does not match")
             if attempt["state"] in ("SUCCEEDED", "RECONCILED_SUCCEEDED"):
                 if attempt["output_fingerprint"] != fingerprint:
                     _error("WORKFLOW_COMPLETION_CONFLICT",
