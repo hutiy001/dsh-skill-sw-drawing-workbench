@@ -460,8 +460,8 @@ class PhaseCTests(unittest.TestCase):
             self.library.scan_library_root(
                 root["root_id"], confirm=True, preview_id=preview["preview_id"],
             )
-        self.assertEqual(caught.exception.code, "ASSET_SCAN_PREVIEW_STALE")
-        refreshed = caught.exception.details["new_preview"]
+        self.assertEqual(caught.exception.detail.code, "ASSET_SCAN_PREVIEW_STALE")
+        refreshed = caught.exception.detail.details["new_preview"]
         self.assertNotEqual(refreshed["preview_id"], preview["preview_id"])
         self.assertEqual(
             self.store.get_row("library_scan_runs", "scan_id", preview["preview_id"])["status"],
