@@ -6,6 +6,7 @@ import uuid
 from .errors import ErrorCategory, WorkbenchError
 from .dependencies import DependencyGraph
 from .store import json_dumps, utc_now
+from .protocol import stable_fingerprint
 
 
 EVIDENCE_STATUSES = {"PASS", "FAIL", "NOT_RUN", "BLOCKED", "WAIVED", "STALE", "ERROR"}
@@ -45,16 +46,36 @@ class EvidenceBus:
                                      "Evidence input reference is missing or belongs to another project: "
                                      + str(ref),
                                      category=ErrorCategory.INPUT)
+        input_fingerprints = {}
+        for ref in refs:
+            upstream_artifact = self.store.get_row("artifacts", "artifact_id", ref)
+            if upstream_artifact:
+                input_fingerprints[ref] = {
+                    "kind": "artifact", "content_hash": upstream_artifact["content_hash"]
+                }
+            else:
+                upstream_evidence = self.store.get_row("evidence", "evidence_id", ref)
+                input_fingerprints[ref] = {
+                    "kind": "evidence",
+                    "fingerprint": stable_fingerprint({
+                        "evidence_id": ref,
+                        "status": upstream_evidence["status"],
+                        "revision_id": upstream_evidence["revision_id"],
+                        "baseline_fingerprint": upstream_evidence["baseline_fingerprint"],
+                        "subject_artifact_hash": upstream_evidence["subject_artifact_hash"],
+                    }),
+                }
         now = utc_now()
         with self.store.transaction():
             self.store.connection.execute(
                 "INSERT INTO evidence(evidence_id,project_id,revision_id,check_id,subject_artifact_id,"
                 "subject_artifact_hash,baseline_fingerprint,status,producer,method,tool_version,"
-                "result_json,input_refs_json,created_at,stale_reason) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+                "result_json,input_refs_json,input_fingerprints_json,created_at,stale_reason) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
                 (evidence_id, project_id, revision_id, check_id, subject_artifact_id,
                  subject_hash, revision["baseline_fingerprint"], status, producer, method,
-                 tool_version, json_dumps(result), json_dumps(refs), now),
+                 tool_version, json_dumps(result), json_dumps(refs),
+                 json_dumps(input_fingerprints), now),
             )
             dependencies = list(dict.fromkeys(refs + ([subject_artifact_id] if subject_artifact_id else [])))
             for dependency_id in dependencies:
@@ -89,15 +110,26 @@ class EvidenceBus:
             if subject["content_hash"] != evidence["subject_artifact_hash"]:
                 return False
         import json
+        captured = json.loads(evidence["input_fingerprints_json"] or "{}")
         for ref in json.loads(evidence["input_refs_json"]):
             upstream_artifact = self.store.get_row("artifacts", "artifact_id", ref)
-            if upstream_artifact and upstream_artifact["status"] != "ACTIVE":
+            if upstream_artifact and (
+                upstream_artifact["status"] != "ACTIVE"
+                or captured.get(ref, {}).get("content_hash") != upstream_artifact["content_hash"]
+            ):
                 return False
             upstream_evidence = self.store.get_row("evidence", "evidence_id", ref)
             if upstream_evidence and (
                 upstream_evidence["status"] != "PASS"
                 or upstream_evidence["revision_id"] != revision_id
                 or upstream_evidence["baseline_fingerprint"] != revision["baseline_fingerprint"]
+                or captured.get(ref, {}).get("fingerprint") != stable_fingerprint({
+                    "evidence_id": ref,
+                    "status": upstream_evidence["status"],
+                    "revision_id": upstream_evidence["revision_id"],
+                    "baseline_fingerprint": upstream_evidence["baseline_fingerprint"],
+                    "subject_artifact_hash": upstream_evidence["subject_artifact_hash"],
+                })
             ):
                 return False
         return True
