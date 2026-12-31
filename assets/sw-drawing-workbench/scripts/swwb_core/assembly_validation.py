@@ -165,6 +165,9 @@ def validate_assembly_recipe(recipe, allowed_roots=None, require_files=False):
     freeze = recipe.get("freeze_during_mates")
     if freeze is not None and not isinstance(freeze, bool):
         _fail("ASSEMBLY_FREEZE_FLAG_INVALID", "freeze_during_mates must be boolean")
+    if freeze is False:
+        _fail("ASSEMBLY_BASE_MUST_BE_FIXED",
+              "Governed assembly execution requires a fixed base component")
     return {
         "schema_version": "swwb.assembly-recipe.v1",
         "base_path": base_path,
