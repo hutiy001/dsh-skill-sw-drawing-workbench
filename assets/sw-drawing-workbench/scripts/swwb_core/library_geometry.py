@@ -8,6 +8,7 @@ from __future__ import absolute_import
 
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -222,7 +223,8 @@ class GeometryFingerprintService:
             raise WorkbenchError("LIBRARY_GEOMETRY_METRICS_INCOMPLETE",
                                  "Geometry metrics are missing numeric volume, area or topology",
                                  category=ErrorCategory.VALIDATION)
-        if volume <= 0 or area <= 0 or solids <= 0 or faces <= 0:
+        if (not math.isfinite(volume) or not math.isfinite(area)
+                or volume <= 0 or area <= 0 or solids <= 0 or faces <= 0):
             raise WorkbenchError("LIBRARY_GEOMETRY_METRICS_INCOMPLETE",
                                  "Volume, surface area, solid count and face count must be positive",
                                  category=ErrorCategory.VALIDATION)
