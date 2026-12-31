@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "swwb.part-reuse-decision.v1",
+  "title": "SW Workbench Part Reuse Decision",
+  "type": "object",
+  "required": [
+    "decision",
+    "target_name",
+    "next_step",
+    "candidate_count",
+    "candidates",
+    "automatic_model_library_registration"
+  ],
+  "properties": {
+    "decision": {
+      "type": "string",
+      "enum": [
+        "REUSE_OR_ADAPT_LOCAL_ASSET",
+        "GENERATE_NEW_PART"
+      ]
+    },
+    "target_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "next_step": {
+      "type": "string"
+    },
+    "candidate_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "asset_id",
+          "asset_revision_id",
+          "score",
+          "action",
+          "scale_hints",
+          "score_breakdown"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string"
+          },
+          "asset_revision_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "COPY_AND_REUSE_AFTER_VALIDATION",
+              "COPY_AND_ADAPT_AFTER_INTERFACE_REVIEW",
+              "REFERENCE_ONLY",
+              "GENERATE_NEW_OR_REDESIGN"
+            ]
+          },
+          "scale_hints": {
+            "type": "object",
+            "required": [
+              "axis_scale_factors",
+              "uniform_scale_factor",
+              "uniform_scale_deviation",
+              "uniform_scale_candidate",
+              "warning"
+            ]
+          },
+          "score_breakdown": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "generation_requirements": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "automatic_model_library_registration": {
+      "type": "string",
+      "enum": [
+        "AFTER_GENERATION_AND_VALIDATION"
+      ]
+    }
+  },
+  "additionalProperties": false
+}
