@@ -192,6 +192,9 @@ def execute(request):
             raise ValueError("Dimension minimum exceeds maximum")
         if not float(item["min_mm"]) <= float(item["value_mm"]) <= float(item["max_mm"]):
             raise ValueError("Dimension target is outside approved bounds")
+    configuration_name = str(request.get("configuration_name") or "").strip()
+    if not configuration_name:
+        raise ValueError("Target SolidWorks configuration must be explicit")
     staged_hash_before = _sha256(input_path)
 
     import sw_native as native
@@ -205,6 +208,14 @@ def execute(request):
     actual_open_path = os.path.realpath(str(doc.GetPathName()))
     if os.path.normcase(actual_open_path) != os.path.normcase(input_path):
         raise RuntimeError("Active document path does not match staged input copy")
+    manager = _prop(doc, "ConfigurationManager")
+    active_configuration = _prop(manager, "ActiveConfiguration") if manager is not None else None
+    active_name = str(_prop(active_configuration, "Name") or "")
+    if active_name != configuration_name:
+        raise RuntimeError(
+            "Active configuration mismatch: requested %r, active %r"
+            % (configuration_name, active_name)
+        )
 
     changed = []
     for item in dimensions:
@@ -266,6 +277,7 @@ def execute(request):
         "status": "EDITED_AND_REBUILT",
         "solidworks_version": str(_prop(sw, "RevisionNumber") or "UNKNOWN"),
         "input_path": input_path, "output_path": output_path,
+        "configuration_name": configuration_name,
         "changed_dimensions": changed, "dimension_readback": readback,
         "geometry_profile": geometry["geometry_profile"],
         "interface_profile": geometry["interface_profile"],
