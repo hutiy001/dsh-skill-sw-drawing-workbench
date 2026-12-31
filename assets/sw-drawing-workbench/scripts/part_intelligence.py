@@ -126,7 +126,10 @@ def main(argv=None):
                         geometry = component.get("target_geometry") if isinstance(component, dict) else None
                         required_geometry = ("bbox_mm", "volume_mm3", "surface_area_mm2",
                                              "solid_count", "face_count")
-                        if isinstance(geometry, dict) and all(key in geometry for key in required_geometry):
+                        if (isinstance(component, dict)
+                                and isinstance(component.get("component_id"), str)
+                                and isinstance(geometry, dict)
+                                and all(key in geometry for key in required_geometry)):
                             reuse_results[component["component_id"]] = reuse_service.decide(
                                 component.get("name", component["component_id"]), geometry,
                                 target_interfaces=component.get("target_interfaces"),
