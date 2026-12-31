@@ -228,6 +228,10 @@ class PartReuseService:
             scale = _scale_hints(source["bbox_mm"], target_bbox)
             if interface["state"] == "MISMATCH":
                 action = "GENERATE_NEW_OR_REDESIGN"
+            elif asset["lifecycle_status"] != "VERIFIED" and score >= 0.88 and interface["state"] == "MATCH":
+                action = "REVIEW_SOURCE_THEN_REUSE"
+            elif asset["lifecycle_status"] != "VERIFIED" and score >= 0.62:
+                action = "REVIEW_SOURCE_THEN_ADAPT"
             elif score >= 0.88 and interface["state"] == "MATCH":
                 action = "COPY_AND_REUSE_AFTER_VALIDATION"
             elif score >= 0.62:
@@ -271,7 +275,9 @@ class PartReuseService:
         )
         reusable = [x for x in candidates
                     if x["action"] in {"COPY_AND_REUSE_AFTER_VALIDATION",
-                                       "COPY_AND_ADAPT_AFTER_INTERFACE_REVIEW"}]
+                                       "COPY_AND_ADAPT_AFTER_INTERFACE_REVIEW",
+                                       "REVIEW_SOURCE_THEN_REUSE",
+                                       "REVIEW_SOURCE_THEN_ADAPT"}]
         if reusable:
             top = reusable[0]
             decision = "REUSE_OR_ADAPT_LOCAL_ASSET"
