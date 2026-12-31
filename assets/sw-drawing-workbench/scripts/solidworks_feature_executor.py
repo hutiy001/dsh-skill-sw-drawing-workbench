@@ -12,6 +12,9 @@ import math
 import os
 
 from swwb_core.feature_graph import FeatureGraphValidator, FeatureGraphError
+from swwb_core.geometry_validation import (
+    inspect_native_part, validate_geometry_metrics, write_evidence_report,
+)
 
 SUPPORTED = frozenset(("sketch_profile", "extrude", "cut_extrude"))
 
@@ -180,7 +183,7 @@ def _sha256(path):
     return "sha256:" + digest.hexdigest()
 
 
-def execute_feature_graph(graph_path, output_path, part_template_path):
+def execute_feature_graph(graph_path, output_path, part_template_path, execution_context=None):
     """Build a new SLDPRT. Existing output files are never overwritten."""
     import sw_native
 
@@ -198,6 +201,10 @@ def execute_feature_graph(graph_path, output_path, part_template_path):
     if os.path.exists(output_path):
         raise NativeFeatureExecutionError("NATIVE_PART_OVERWRITE_REFUSED",
                                           "Refusing to overwrite an existing part")
+    evidence_path = output_path + ".validation.json"
+    if os.path.exists(evidence_path):
+        raise NativeFeatureExecutionError("GEOMETRY_EVIDENCE_OVERWRITE_REFUSED",
+                                          "Refusing to overwrite an existing validation report")
     with open(graph_path, "r", encoding="utf-8") as handle:
         graph = json.load(handle)
     validated = FeatureGraphValidator().validate(graph)
@@ -293,24 +300,60 @@ def execute_feature_graph(graph_path, output_path, part_template_path):
             raise NativeFeatureExecutionError(
                 "SOLIDWORKS_PART_FILE_MISSING", "Saved SLDPRT is missing or empty")
         try:
-            bodies = sw_native._bodies(doc)
-            body_count = len(bodies)
+            metrics = inspect_native_part(doc, sw_native)
         except Exception as exc:
             raise NativeFeatureExecutionError(
-                "SOLIDWORKS_PART_BODY_INSPECTION_FAILED", str(exc))
-        if body_count < 1:
+                "SOLIDWORKS_GEOMETRY_INSPECTION_FAILED", str(exc))
+        if metrics.get("solid_body_count") is None:
+            raise NativeFeatureExecutionError(
+                "SOLIDWORKS_SOLID_BODY_CLASSIFICATION_UNAVAILABLE",
+                "SolidWorks did not expose a reliable IsSolid classification for every body")
+        if metrics["solid_body_count"] < 1:
             raise NativeFeatureExecutionError(
                 "SOLIDWORKS_PART_NO_SOLID_BODY", "Native part contains no solid body")
+        criteria = validated["graph"].get("acceptance_criteria")
+        validation = validate_geometry_metrics(criteria, metrics)
+        report = {
+            "schema_version": "swwb.geometry-evidence.v1",
+            "graph_id": validated["graph"]["graph_id"],
+            "graph_sha256": _sha256(graph_path),
+            "artifact_sha256": _sha256(output_path),
+            "artifact_path": os.path.abspath(output_path),
+            "solidworks_document_title": created_title,
+            "execution_context": execution_context or {},
+            "criteria": validation.get("criteria"),
+            "metrics": metrics,
+            "validation": validation,
+            "features": evidence,
+            "execution_state": "SUCCEEDED",
+            "machine_validation_state": (
+                "GEOMETRY_VALIDATED" if validation["status"] == "PASS"
+                else "GEOMETRY_VALIDATION_FAILED"
+                if validation["status"] == "FAIL"
+                else "GEOMETRY_VALIDATION_NOT_REQUESTED"
+            ),
+        }
+        try:
+            evidence_file = write_evidence_report(evidence_path, report)
+        except Exception as exc:
+            raise NativeFeatureExecutionError(
+                "GEOMETRY_EVIDENCE_WRITE_FAILED", str(exc))
         return {
             "artifact": {
                 "path": os.path.abspath(output_path), "document_type": "SLDPRT",
                 "size_bytes": os.path.getsize(output_path),
-                "sha256": _sha256(output_path), "solid_body_count": body_count,
+                "sha256": _sha256(output_path),
+                "solid_body_count": metrics["solid_body_count"],
                 "saved_verified": True, "graph_id": validated["graph"]["graph_id"],
+                "lifecycle": ("VERIFIED" if validation["status"] == "PASS"
+                              else "QUARANTINED" if validation["status"] == "FAIL"
+                              else "UNVERIFIED"),
             },
             "features": evidence, "connection_mode": connection,
+            "geometry_metrics": metrics, "geometry_validation": validation,
+            "validation_evidence": evidence_file,
             "execution_state": "SUCCEEDED",
-            "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+            "machine_validation_state": report["machine_validation_state"],
         }
     except Exception:
         # Close only the document created by this worker. Never close the user's
