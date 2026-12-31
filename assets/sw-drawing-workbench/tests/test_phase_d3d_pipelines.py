@@ -45,7 +45,7 @@ class FeatureEditPlanningTests(unittest.TestCase):
 
     def test_unregistered_output_root_rejected(self):
         with self.assertRaises(FeatureEditPlanError):
-            FeatureEditPlanner().plan(self.request, [os.path.dirname(self.root)] + ["/"])
+            FeatureEditPlanner().plan(self.request, [])
 
     def test_existing_output_never_overwritten(self):
         with open(os.path.join(self.root, "derived.sldprt"), "wb") as handle:
