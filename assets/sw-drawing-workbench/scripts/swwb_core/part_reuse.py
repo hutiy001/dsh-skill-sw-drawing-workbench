@@ -11,7 +11,8 @@ import os
 import uuid
 
 from .errors import ErrorCategory, WorkbenchError
-from .store import utc_now
+from .protocol import stable_fingerprint
+from .store import json_dumps, utc_now
 
 
 def _finite_positive(value, field):
@@ -158,6 +159,9 @@ class PartReuseService:
 
     def search_similar_parts(self, target_geometry, target_interfaces=None,
                              category=None, include_unverified=True, limit=20):
+        if not isinstance(target_geometry, dict):
+            raise WorkbenchError("PART_PROFILE_INVALID", "target_geometry must be an object",
+                                 category=ErrorCategory.INPUT)
         target_bbox = _normalize_bbox(target_geometry.get("bbox_mm"))
         target_volume = _finite_positive(target_geometry.get("volume_mm3"), "volume_mm3")
         target_area = _finite_positive(target_geometry.get("surface_area_mm2"),
@@ -340,6 +344,19 @@ class PartReuseService:
                 },
                 category=category or "Unclassified", actor=actor,
             )
+            generation_manifest["derived_from"] = source_revision_id
+            generation_manifest["operation_plan"] = {
+                "operation": "COPY_AND_MODIFY_GENERATED_PART",
+                "generation_method": generation_method,
+                "parameters": dict(manifest.get("parameters") or {}),
+            }
+            with self.store.transaction():
+                self.store.connection.execute(
+                    "UPDATE asset_revisions SET manifest_json=?,content_fingerprint=? "
+                    "WHERE asset_revision_id=?",
+                    (json_dumps(generation_manifest), stable_fingerprint(generation_manifest),
+                     revision_id),
+                )
             revision = self.store.get_row("asset_revisions", "asset_revision_id", revision_id)
             asset = self.store.get_row("assets", "asset_id", asset_id)
         else:
