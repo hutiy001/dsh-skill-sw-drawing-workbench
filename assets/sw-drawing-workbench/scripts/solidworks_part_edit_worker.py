@@ -212,6 +212,11 @@ def execute(request):
         parameter = doc.Parameter(name)
         if parameter is None:
             raise RuntimeError("Named driving dimension not found: " + name)
+        dimension_type = _prop(parameter, "GetType")
+        if dimension_type is None:
+            dimension_type = _prop(parameter, "Type")
+        if dimension_type is None or int(dimension_type) != 0:
+            raise RuntimeError("Only SolidWorks linear dimensions (mm) are supported: " + name)
         current_mm = float(parameter.SystemValue) * 1000.0
         expected = float(item["expected_current_mm"])
         tolerance = float(item["baseline_tolerance_mm"])
@@ -240,6 +245,11 @@ def execute(request):
         parameter = doc.Parameter(str(item["name"]))
         if parameter is None:
             raise RuntimeError("Dimension disappeared after rebuild: " + str(item["name"]))
+        dimension_type = _prop(parameter, "GetType")
+        if dimension_type is None:
+            dimension_type = _prop(parameter, "Type")
+        if dimension_type is None or int(dimension_type) != 0:
+            raise RuntimeError("Dimension type changed or is not linear: " + str(item["name"]))
         actual_mm = float(parameter.SystemValue) * 1000.0
         if not _finite(actual_mm) or abs(actual_mm - float(item["value_mm"])) > 0.001:
             raise RuntimeError("Dimension read-back mismatch: " + str(item["name"]))
