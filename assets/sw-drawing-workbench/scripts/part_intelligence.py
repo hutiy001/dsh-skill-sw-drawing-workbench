@@ -13,7 +13,7 @@ from swwb_core import (
     PartForgeGenerationService, PartReuseService, WorkbenchStore,
     FeatureGraphValidator, FeatureGraphPlanner, FeatureGraphSerializer,
     FeatureEditPlanner, NativeStepExportService,
-    EngineeringAcceptanceService, generate_fmea,
+    EngineeringAcceptanceService, generate_fmea, DesignWorkflowPlanner,
 )
 from partforge_catalog import classify_part, load_catalog
 
@@ -62,6 +62,9 @@ def main(argv=None):
     acceptance.add_argument("--request-json", required=True)
     fmea = sub.add_parser("fmea-generate", help="Generate an FMEA worksheet from a Feature Graph")
     fmea.add_argument("--request-json", required=True)
+    design_plan = sub.add_parser("design-plan", help="Create a reviewable multi-part design workflow plan")
+    design_plan.add_argument("--request-json", required=True)
+    design_plan.add_argument("--include-unverified-sources", action="store_true")
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("a command is required")
@@ -104,7 +107,7 @@ def main(argv=None):
             print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
             return 0
         if args.command in ("index-geometry", "derive-native", "forge-native",
-                            "edit-features-plan", "export-step-plan"):
+                            "edit-features-plan", "export-step-plan", "design-plan"):
             store = WorkbenchStore(os.path.abspath(args.db))
             try:
                 library = AssetLibrary(store)
@@ -116,6 +119,23 @@ def main(argv=None):
                     return 0 if result["skipped"] == 0 else 2
                 with open(args.request_json, "r", encoding="utf-8") as handle:
                     request = json.load(handle)
+                if args.command == "design-plan":
+                    reuse_results = {}
+                    reuse_service = PartReuseService(library)
+                    for component in request.get("components", []):
+                        geometry = component.get("target_geometry") if isinstance(component, dict) else None
+                        required_geometry = ("bbox_mm", "volume_mm3", "surface_area_mm2",
+                                             "solid_count", "face_count")
+                        if isinstance(geometry, dict) and all(key in geometry for key in required_geometry):
+                            reuse_results[component["component_id"]] = reuse_service.decide(
+                                component.get("name", component["component_id"]), geometry,
+                                target_interfaces=component.get("target_interfaces"),
+                                category=component.get("category"),
+                                include_unverified=args.include_unverified_sources,
+                            )
+                    result = DesignWorkflowPlanner().plan(request, reuse_results)
+                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    return 0
                 if args.command == "edit-features-plan":
                     result = FeatureEditPlanner().plan(request, library.allowed_roots)
                     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
