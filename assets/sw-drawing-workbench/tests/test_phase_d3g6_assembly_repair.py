@@ -167,6 +167,20 @@ class RepairTransactionTests(unittest.TestCase):
                                             os.path.join(root, "copy.SLDASM"), object())
             self.assertEqual(caught.exception.code, "REPAIR_APPROVAL_PLAN_MISMATCH")
 
+    def test_plan_content_tampering_invalidates_fingerprint(self):
+        with tempfile.TemporaryDirectory() as root:
+            source = os.path.join(root, "source.SLDASM")
+            with open(source, "wb") as handle:
+                handle.write(b"original")
+            plan = self._plan(source)
+            plan["manual_review"].append({"issue_index": 0, "reason": "tampered"})
+            approval = {"approved": True, "plan_fingerprint": plan["plan_fingerprint"],
+                        "independent_engineer": True}
+            with self.assertRaises(RepairPlanError) as caught:
+                execute_repair_transaction(plan, approval, source,
+                                            os.path.join(root, "copy.SLDASM"), object())
+            self.assertEqual(caught.exception.code, "REPAIR_PLAN_FINGERPRINT_INVALID")
+
     def test_source_hash_drift_blocks_repair(self):
         with tempfile.TemporaryDirectory() as root:
             source = os.path.join(root, "source.SLDASM")
