@@ -166,6 +166,12 @@ class AssetLibrary:
             raise WorkbenchError("ASSET_CURRENT_REVISION_INVALID",
                                  "Asset verification requires an ACTIVE current revision with an ACTIVE physical file",
                                  category=ErrorCategory.VALIDATION)
+        current_files = self.store.connection.execute(
+            "SELECT file_id,content_hash FROM physical_files "
+            "WHERE asset_revision_id=? AND status='ACTIVE' ORDER BY file_id",
+            (asset["current_revision_id"],),
+        ).fetchall()
+        current_file_hashes = {row["file_id"]: row["content_hash"] for row in current_files}
         if not isinstance(validation_evidence_ids, list) or not validation_evidence_ids:
             raise WorkbenchError("ASSET_VALIDATION_EVIDENCE_MISSING",
                                  "At least one current PASS validation evidence is required",
@@ -194,6 +200,8 @@ class AssetLibrary:
             if (not item or item["status"] != "PASS"
                     or not item["check_id"].startswith("asset-validation:")
                     or json.loads(item["result_json"]).get("asset_id") != asset_id
+                    or json.loads(item["result_json"]).get("asset_revision_id") != asset["current_revision_id"]
+                    or json.loads(item["result_json"]).get("physical_file_hashes") != current_file_hashes
                     or not self.evidence.is_eligible(evidence_id, item["project_id"],
                                                      item["revision_id"])):
                 raise WorkbenchError(
@@ -392,6 +400,7 @@ class AssetLibrary:
         if (evidence["status"] != "PASS"
                 or evidence["check_id"] != "asset-fingerprint:" + fingerprint_id
                 or result.get("fingerprint_id") != fingerprint_id
+                or result.get("fingerprint_value") != fingerprint["fingerprint_value"]
                 or not self.evidence.is_eligible(evidence_id, evidence["project_id"],
                                                  evidence["revision_id"])):
             raise WorkbenchError("ASSET_FINGERPRINT_EVIDENCE_INVALID",
@@ -623,6 +632,8 @@ class AssetLibrary:
         if (not evidence or evidence["status"] != "PASS"
                 or evidence["check_id"] != "asset-reference-rebind"
                 or rebind_result.get("derivation_id") != derivation_id
+                or rebind_result.get("child_asset_revision_id") != derivation["child_asset_revision_id"]
+                or rebind_result.get("reference_map_fingerprint") != stable_fingerprint(reference_map)
                 or not self.evidence.is_eligible(rebind_evidence_id, evidence["project_id"],
                                                  evidence["revision_id"])):
             raise WorkbenchError("ASSET_REBIND_EVIDENCE_INVALID",
@@ -676,8 +687,11 @@ class AssetLibrary:
                                  category=ErrorCategory.VALIDATION)
         rebind = self.store.get_row("evidence", "evidence_id", derivation["rebind_evidence_ref"])
         rebind_result = json.loads(rebind["result_json"]) if rebind else {}
+        expected_map_fingerprint = stable_fingerprint(json.loads(derivation["reference_map_json"]))
         if (not rebind or rebind["check_id"] != "asset-reference-rebind"
                 or rebind_result.get("derivation_id") != derivation_id
+                or rebind_result.get("child_asset_revision_id") != derivation["child_asset_revision_id"]
+                or rebind_result.get("reference_map_fingerprint") != expected_map_fingerprint
                 or not self.evidence.is_eligible(
                     rebind["evidence_id"], rebind["project_id"], rebind["revision_id"]
                 )):
@@ -690,6 +704,8 @@ class AssetLibrary:
             if (not item or item["status"] != "PASS"
                     or item["check_id"] != "asset-derivation-validation"
                     or validation_result.get("derivation_id") != derivation_id
+                    or validation_result.get("child_asset_revision_id") != derivation["child_asset_revision_id"]
+                    or validation_result.get("reference_map_fingerprint") != expected_map_fingerprint
                     or not self.evidence.is_eligible(evidence_id, item["project_id"], item["revision_id"])):
                 raise WorkbenchError("ASSET_DERIVATION_VALIDATION_INVALID",
                                      "Every derivation validation must be current PASS evidence",
