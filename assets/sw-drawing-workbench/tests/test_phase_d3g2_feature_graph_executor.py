@@ -350,7 +350,7 @@ class GeometryAcceptanceTests(unittest.TestCase):
         class FakeNative:
             @staticmethod
             def _bodies(doc):
-                return [Body()]
+                return [Body(), object()]
             @staticmethod
             def _faces(body):
                 return iter([])
