@@ -15,7 +15,7 @@ from swwb_core.download_manager import CADDownloadManager
 from swwb_core.errors import WorkbenchError
 from swwb_core.manufacturer_catalog import ManufacturerFeedProvider
 from swwb_core.online_catalog import CatalogSearchService
-from swwb_core.step_geometry import STEPGeometryAnalyzer
+from swwb_core.step_geometry import CadQuerySTEPBackend, STEPGeometryAnalyzer
 
 
 class FakeGeometryBackend:
@@ -148,6 +148,50 @@ class PhaseD2Tests(unittest.TestCase):
         with self.assertRaises(WorkbenchError) as caught:
             analyzer.analyze_download(download["download_id"])
         self.assertEqual(caught.exception.detail.code, "STEP_GEOMETRY_PATH_FORBIDDEN")
+
+    def test_step_analyzer_detects_same_size_hash_tampering(self):
+        download = self._stage_step_download()
+        with open(download["path"], "r+b") as handle:
+            handle.seek(0)
+            handle.write(b"X")
+        analyzer = STEPGeometryAnalyzer(self.store, self.quarantine, FakeGeometryBackend())
+        with self.assertRaises(WorkbenchError) as caught:
+            analyzer.analyze_download(download["download_id"])
+        self.assertEqual(caught.exception.detail.code, "STEP_GEOMETRY_HASH_MISMATCH")
+
+    def test_step_analyzer_rejects_non_step_download_record(self):
+        download = self._stage_step_download()
+        self.store.connection.execute(
+            "UPDATE online_model_downloads SET format='SLDPRT' WHERE download_id=?",
+            (download["download_id"],),
+        )
+        analyzer = STEPGeometryAnalyzer(self.store, self.quarantine, FakeGeometryBackend())
+        with self.assertRaises(WorkbenchError) as caught:
+            analyzer.analyze_download(download["download_id"])
+        self.assertEqual(caught.exception.detail.code, "STEP_GEOMETRY_SOURCE_NOT_ELIGIBLE")
+
+    def test_cadquery_backend_worker_protocol_is_json_and_timeout_controlled(self):
+        worker = os.path.join(self.root, "fake_step_worker.py")
+        with open(worker, "w", encoding="utf-8") as handle:
+            handle.write(
+                "import json,sys\n"
+                "print(json.dumps({'ok':True,'metrics':{'geometry_status':'GEOMETRY_VALID',"
+                "'bbox_mm':{},'volume_mm3':1,'surface_area_mm2':2,'topology':{},'kernel':{}}}))\n"
+            )
+        result = CadQuerySTEPBackend(timeout_seconds=5, worker_path=worker).analyze(
+            os.path.join(self.root, "dummy.step"), unit="MM"
+        )
+        self.assertEqual(result["geometry_status"], "GEOMETRY_VALID")
+
+    def test_cadquery_backend_worker_timeout_is_reported(self):
+        worker = os.path.join(self.root, "slow_step_worker.py")
+        with open(worker, "w", encoding="utf-8") as handle:
+            handle.write("import time\\ntime.sleep(3)\\n")
+        with self.assertRaises(WorkbenchError) as caught:
+            CadQuerySTEPBackend(timeout_seconds=1, worker_path=worker).analyze(
+                os.path.join(self.root, "dummy.step"), unit="MM"
+            )
+        self.assertEqual(caught.exception.detail.code, "STEP_GEOMETRY_TIMEOUT")
 
     def test_step_analyzer_requires_known_quarantined_step_record(self):
         analyzer = STEPGeometryAnalyzer(self.store, self.quarantine, FakeGeometryBackend())
