@@ -344,7 +344,7 @@ class FeatureGraphWorkerBoundaryTests(unittest.TestCase):
             json.dump(graph, handle)
         with self.assertRaises(ValueError) as caught:
             solidworks_worker._validate_feature_graph_payload(self.payload())
-        self.assertIn("exactly one extrude/cut_extrude", str(caught.exception))
+        self.assertIn("consumed by exactly one", str(caught.exception))
 
     def test_rejects_existing_output(self):
         with open(self.output_path, "wb") as handle:
