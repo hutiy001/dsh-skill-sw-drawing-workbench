@@ -228,9 +228,22 @@ const coreRequired = [
   'assets/sw-drawing-workbench/scripts/swwb_core/error_codes.py',
   'assets/sw-drawing-workbench/scripts/swwb_core/schema_registry.py',
   'assets/sw-drawing-workbench/scripts/swwb_core/legacy.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/store.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/projects.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/revisions.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/artifacts.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/evidence.py',
+  'assets/sw-drawing-workbench/scripts/swwb_core/dependencies.py',
   'assets/sw-drawing-workbench/schemas/context.v1.json',
   'assets/sw-drawing-workbench/schemas/module-result.v1.json',
+  'assets/sw-drawing-workbench/schemas/project.v1.json',
+  'assets/sw-drawing-workbench/schemas/revision.v1.json',
+  'assets/sw-drawing-workbench/schemas/artifact.v1.json',
+  'assets/sw-drawing-workbench/schemas/evidence.v1.json',
+  'assets/sw-drawing-workbench/schemas/dependency-edge.v1.json',
+  'assets/sw-drawing-workbench/schemas/event.v1.json',
   'assets/sw-drawing-workbench/tests/test_core.py',
+  'assets/sw-drawing-workbench/tests/test_phase_b.py',
 ]
 for (const rel of coreRequired) {
   if (existsSync(join(pkgDir, rel))) ok('V2 core 文件存在', rel)
