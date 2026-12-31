@@ -77,7 +77,7 @@ def analyze(path):
     if not os.path.isfile(path) or os.path.splitext(path)[1].lower() != ".sldprt":
         raise ValueError("Input must be an existing SLDPRT file")
     import sw_native as native
-    sw, _how = native.connect()
+    sw, _how = native.connect(visible=False)
     # swDocumentTypes_e.swDocPART=1; swOpenDocOptions_Silent=1.
     sw.OpenDoc6(os.path.realpath(path), 1, 1, "", 0, 0)
     doc = sw.IActiveDoc2
