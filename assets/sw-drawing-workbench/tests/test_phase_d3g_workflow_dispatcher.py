@@ -12,7 +12,7 @@ from swwb_core.protocol import stable_fingerprint
 from swwb_core.store import WorkbenchStore
 from swwb_core.projects import ProjectManager
 from swwb_core.revisions import RevisionManager
-from swwb_core.workflow_engine import WorkflowEngine
+from swwb_core.workflow_engine import WorkflowEngine, WorkflowError
 from swwb_core.workflow_dispatcher import WorkflowWorkerAdapter
 
 
@@ -136,7 +136,7 @@ class WorkflowWorkerAdapterTests(unittest.TestCase):
             }, "Missing assembly approval fixture",
         )
         RevisionManager(self.store).freeze(revision["revision_id"])
-        with self.assertRaises(Exception) as caught:
+        with self.assertRaises(WorkflowError) as caught:
             self.engine.create_run(
                 plan, "PROJECT-G", revision["revision_id"], "fixture",
                 "d3g-no-approval",
