@@ -85,6 +85,22 @@ class AssetLibrary:
     def register_library_root(self, path, label=None, scan_mode="INCREMENTAL"):
         """Persist an explicitly user-selected model-library root; never scans it."""
         canonical = self.add_allowed_root(path)
+        for existing in self.list_library_roots(include_disabled=True):
+            existing_path = os.path.realpath(os.path.abspath(existing["path"]))
+            try:
+                overlap = os.path.commonpath([canonical, existing_path]) in {
+                    canonical, existing_path
+                }
+            except ValueError:
+                overlap = False
+            if overlap and os.path.normcase(canonical) != os.path.normcase(existing_path):
+                raise WorkbenchError(
+                    "ASSET_ROOT_OVERLAP",
+                    "Library roots must not overlap; register the common parent once to avoid duplicate indexing",
+                    category=ErrorCategory.VALIDATION,
+                    details={"requested_path": canonical, "existing_path": existing_path,
+                             "existing_root_id": existing["root_id"]},
+                )
         mode = str(scan_mode or "INCREMENTAL").upper()
         if mode not in {"FULL", "INCREMENTAL"}:
             raise WorkbenchError("ASSET_SCAN_MODE_INVALID",
@@ -143,7 +159,7 @@ class AssetLibrary:
         root = self.add_allowed_root(row["path"])
         excluded = set(_normal(x) for x in (
             exclude_dirs or [".git", ".svn", "__pycache__", "node_modules",
-                             "_archive", "_deprecated_fork", "quarantine", "state"]
+                             "_archive", "_deprecated_fork", "quarantine"]
         ))
         by_format = {}
         groups = set()
