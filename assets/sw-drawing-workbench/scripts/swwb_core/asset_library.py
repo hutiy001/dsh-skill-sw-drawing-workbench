@@ -425,18 +425,18 @@ class AssetLibrary:
             raise WorkbenchError("ASSET_DEPENDENCY_REVISION_STALE",
                                  "Dependencies can only be created between ACTIVE asset revisions",
                                  category=ErrorCategory.VALIDATION)
-        cycle = self.store.connection.execute(
-            "WITH RECURSIVE reach(node) AS ("
-            " SELECT downstream_revision_id FROM asset_dependencies WHERE upstream_revision_id=?"
-            " UNION SELECT e.downstream_revision_id FROM asset_dependencies e JOIN reach r"
-            " ON e.upstream_revision_id=r.node)"
-            " SELECT 1 FROM reach WHERE node=? LIMIT 1",
-            (downstream_revision_id, upstream_revision_id),
-        ).fetchone()
-        if cycle:
-            raise WorkbenchError("ASSET_DEPENDENCY_CYCLE", "Dependency edge would create a cycle",
-                                 category=ErrorCategory.VALIDATION)
         with self.store.transaction():
+            cycle = self.store.connection.execute(
+                "WITH RECURSIVE reach(node) AS ("
+                " SELECT downstream_revision_id FROM asset_dependencies WHERE upstream_revision_id=?"
+                " UNION SELECT e.downstream_revision_id FROM asset_dependencies e JOIN reach r"
+                " ON e.upstream_revision_id=r.node)"
+                " SELECT 1 FROM reach WHERE node=? LIMIT 1",
+                (downstream_revision_id, upstream_revision_id),
+            ).fetchone()
+            if cycle:
+                raise WorkbenchError("ASSET_DEPENDENCY_CYCLE", "Dependency edge would create a cycle",
+                                     category=ErrorCategory.VALIDATION)
             self.store.connection.execute(
                 "INSERT INTO asset_dependencies(upstream_revision_id,downstream_revision_id,relation,created_at) "
                 "VALUES(?,?,?,?)",
