@@ -130,13 +130,13 @@ class GeometryFingerprintService:
             return []
         marks = ",".join("?" for _ in allowed)
         rows = self.store.connection.execute(
-            "SELECT pf.file_id,pf.asset_revision_id,pf.path,pf.file_format,pf.status,"
+            "SELECT pf.file_id,pf.asset_revision_id,pf.path,pf.format AS file_format,pf.status,"
             "pf.content_hash,a.asset_id,a.name,a.category,a.lifecycle_status,"
             "ar.status AS revision_status "
             "FROM physical_files pf "
             "JOIN asset_revisions ar ON ar.asset_revision_id=pf.asset_revision_id "
             "JOIN assets a ON a.asset_id=ar.asset_id "
-            "WHERE pf.file_format IN (" + marks + ") "
+            "WHERE pf.format IN (" + marks + ") "
             "AND pf.status IN ('ACTIVE','QUARANTINED') "
             "AND ar.status='ACTIVE' AND a.current_revision_id=pf.asset_revision_id "
             "ORDER BY a.name,pf.file_format,pf.path LIMIT ?",
@@ -146,7 +146,7 @@ class GeometryFingerprintService:
 
     def analyze_file(self, file_id, actor="library-geometry-indexer", force=False):
         row = self.store.connection.execute(
-            "SELECT pf.*,a.asset_id,a.name,a.category,a.lifecycle_status,"
+            "SELECT pf.*,pf.format AS file_format,a.asset_id,a.name,a.category,a.lifecycle_status,"
             "ar.status AS revision_status,a.current_revision_id "
             "FROM physical_files pf "
             "JOIN asset_revisions ar ON ar.asset_revision_id=pf.asset_revision_id "
