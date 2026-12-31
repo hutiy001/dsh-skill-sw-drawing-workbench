@@ -313,16 +313,71 @@ class PhaseCTests(unittest.TestCase):
             parent_revision["asset_revision_id"],
         )
 
+    def test_derivation_rejects_source_hash_change_before_reference_mapping(self):
+        _, parent_revision, _ = self.make_asset("ASSET-SOURCE-CHANGE", "source-change.step", "source-v1")
+        plan = self.library.plan_derivation(
+            "DER-SOURCE-CHANGE", parent_revision["asset_revision_id"],
+            "ASSET-CHILD-SOURCE-CHANGE", "ASSET-CHILD-SOURCE-CHANGE-R1",
+            "Derived source change", {"operations": [{"type": "parameter_change"}]},
+        )
+        child_file = self.make_file("child-source-change.step", "child")
+        self.library.register_physical_file(
+            "FILE-CHILD-SOURCE-CHANGE", plan["child_asset_revision_id"], child_file,
+        )
+        self.record_pass(
+            "EVD-REBIND-SOURCE-CHANGE", "asset-reference-rebind",
+            {"derivation_id": "DER-SOURCE-CHANGE", "references_rebound": True},
+        )
+        with open(os.path.join(self.root, "source-change.step"), "wb") as handle:
+            handle.write(b"source-v2")
+        with self.assertRaises(WorkbenchError):
+            self.library.record_derivation_mapping(
+                "DER-SOURCE-CHANGE",
+                {parent_revision["asset_revision_id"]: plan["child_asset_revision_id"]},
+                "EVD-REBIND-SOURCE-CHANGE",
+            )
+
     def test_all_phase_c_schemas_are_registered_and_valid(self):
         schema_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "schemas"))
         registry = SchemaRegistry(schema_root)
-        names = [
-            "asset.v1.json", "asset-revision.v1.json", "physical-file.v1.json",
-            "asset-fingerprint.v1.json", "asset-dependency.v1.json", "derivation.v1.json",
-        ]
-        for name in names:
+        samples = {
+            "asset.v1.json": {
+                "asset_id": "AST-1", "scope": "LIBRARY", "asset_type": "PART",
+                "name": "Bracket", "category": "mechanical",
+                "lifecycle_status": "UNVERIFIED", "provenance": {}, "metadata": {},
+            },
+            "asset-revision.v1.json": {
+                "asset_revision_id": "AST-1-R1", "asset_id": "AST-1",
+                "revision_number": 1, "manifest": {}, "content_fingerprint": "sha256:abc",
+                "status": "ACTIVE",
+            },
+            "physical-file.v1.json": {
+                "file_id": "FILE-1", "asset_revision_id": "AST-1-R1",
+                "format": "STEP", "file_role": "NEUTRAL", "path": "/library/bracket.step",
+                "status": "ACTIVE", "metadata": {},
+            },
+            "asset-fingerprint.v1.json": {
+                "fingerprint_id": "FP-1", "asset_revision_id": "AST-1-R1",
+                "fingerprint_type": "GEOMETRY", "algorithm": "descriptor-v1",
+                "fingerprint_value": "sha256:abc", "descriptor": {}, "units": "mm",
+                "coordinate_system": "CS-WORLD", "source": "CAD_ENGINE",
+                "confidence": 0.9, "status": "UNVERIFIED",
+            },
+            "asset-dependency.v1.json": {
+                "upstream_revision_id": "AST-2-R1",
+                "downstream_revision_id": "AST-1-R1", "relation": "contains",
+            },
+            "derivation.v1.json": {
+                "derivation_id": "DER-1", "parent_asset_revision_id": "AST-1-R1",
+                "child_asset_revision_id": "AST-1-R2", "operation_plan": {},
+                "dependency_closure": ["AST-1-R1"], "source_hashes": {},
+                "reference_map": {}, "validation_refs": [], "status": "PLANNED",
+            },
+        }
+        for name, sample in samples.items():
             schema_id = registry.load(name)
             self.assertTrue(schema_id.startswith("swwb."))
+            self.assertTrue(registry.validate(schema_id, sample), name)
 
 
 if __name__ == "__main__":
