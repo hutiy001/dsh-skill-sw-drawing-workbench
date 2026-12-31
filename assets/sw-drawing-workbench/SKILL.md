@@ -54,6 +54,23 @@ metadata:
 - 两条路径产生的新资产一律登记为 UNVERIFIED。几何、接口和标准字段是生成/分析证据，不是强度、寿命、材料、GD&T、配合或标准认证；未经独立工程与许可验证不得升级 VERIFIED。
 - 任何失败均不得回退为直接改源文件、覆盖文件、猜测参数或自动放宽边界。命令样例与 JSON 字段见 docs/architecture/V2.1-phase-D3C-design.md。
 >
+**V2.1 D3-D Feature Graph 与工程验收：**
+- Feature Graph 是后续原生零件建模的中间表示（IR），必须使用版本化 schema；节点 ID 稳定且唯一，依赖必须构成 DAG，所有尺寸/角度参数必须显式单位、基线和适用边界，未知操作/参数不得静默忽略。
+- 当前离线规划器统一使用 mm/rad；不完整的设计来源、单位、功能接口或工程边界必须进入待澄清/阻断状态，不允许 AI 自行补造关键尺寸。
+- 禁止将 Face<1>/Edge<2> 等序号作为持久引用身份。引用重绑定必须结合源文件 Hash、Revision、配置、几何签名、语义角色和邻接证据；AMBIGUOUS/MISSING/INCOMPATIBLE 不得自动执行，UNIQUE_CANDIDATE 也必须人工批准。
+- 特征级修改只允许 copy-on-write；必须验证源版本、源 Hash、配置、稳定 Feature Node ID、依赖闭包、参数当前基线及批准范围。未知特征类型、依赖不完整或引用不明确时失败关闭。
+- STEP 导出必须显式记录源版本/Hash、配置、单位、导出选项、输出 Hash；Part 21 签名和 Hash 校验只证明文件完整性，不证明几何正确、许可可再分发或工程适用。
+- 工程验收必须绑定精确输出 Hash，分别检查几何完整性、功能接口、尺寸公差、材料工艺和许可证据；缺失/过期/失败证据阻断验收。即使评估为 ACCEPTED，也不得自动提升资产 VERIFIED，必须走独立生命周期审批。
+- FMEA 的 S/O/D 评分必须来自工程师或经批准的输入；未提供的评分保持 null，不得由 AI 编造 RPN。
+- 当前 D3-D 的 CLI 离线命令：
+  `part_intelligence.py feature-graph validate --request-json graph.json`
+  `part_intelligence.py feature-graph plan --request-json graph.json`
+  `part_intelligence.py edit-features-plan --request-json edit.json`
+  `part_intelligence.py export-step-plan --request-json export.json`
+  `part_intelligence.py acceptance-evaluate --request-json evidence.json`
+  `part_intelligence.py fmea-generate --request-json fmea.json`
+- 所有 D3-D 规划输出都必须标记 PLAN_ONLY / MACHINE_VALIDATION_PENDING。离线测试不得声称 SolidWorks 2024 COM、特征重建、引用重绑定或 STEP 导出已在真机通过。正式安装后再执行机器验收。
+
 **本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。资产索引默认存放在当前 Windows 用户的 LOCALAPPDATA\SWWorkbench\state\workbench.sqlite3（可通过 DSH_SW_WORKBENCH_HOME 覆盖），与原始模型库分离。
 >
 > 先执行 root-add，再展示 scan-preview 的文件数、格式分布、候选分组和容量；用户明确确认后才能执行 scan --confirm。原始 CAD 文件只读。后续默认增量扫描；停用根目录只停止扫描，不删除索引或源文件。
