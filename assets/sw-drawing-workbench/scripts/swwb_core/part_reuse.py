@@ -343,6 +343,7 @@ class PartReuseService:
             if not math.isfinite(confidence) or confidence < 0 or confidence > 1:
                 raise WorkbenchError("PART_PROFILE_INVALID", "confidence must be between 0 and 1",
                                      category=ErrorCategory.INPUT)
+            normalized_geometry.pop("confidence", None)
         if interface_profile is not None and not isinstance(
                 interface_profile.get("interfaces") if isinstance(interface_profile, dict) else None,
                 list):
