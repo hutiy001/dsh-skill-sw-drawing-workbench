@@ -76,7 +76,7 @@ class PartReuseTests(unittest.TestCase):
     def test_bbox_similarity_is_independent_of_axis_permutation(self):
         target = dict(self.geometry)
         target["bbox_mm"] = [20.0, 100.0, 50.0]
-        results = self.service.search_similar_parts(target, self.interfaces)
+        results = self.service.search_similar_parts(target, self.interfaces, include_unverified=True)
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["score_breakdown"]["bbox"], 1.0)
 
@@ -87,7 +87,7 @@ class PartReuseTests(unittest.TestCase):
         target["surface_area_mm2"] = self.geometry["surface_area_mm2"] * 4
         interfaces = {"interfaces": [{"kind": "MOUNTING_HOLE_PATTERN",
                                       "diameter_mm": 12.0, "pitch_mm": 80.0, "count": 4}]}
-        result = self.service.search_similar_parts(target, interfaces)[0]
+        result = self.service.search_similar_parts(target, interfaces, include_unverified=True)[0]
         self.assertTrue(result["scale_hints"]["uniform_scale_candidate"])
         self.assertAlmostEqual(result["scale_hints"]["uniform_scale_factor"], 2.0)
         self.assertIn("does not validate interfaces", result["scale_hints"]["warning"])
@@ -95,7 +95,7 @@ class PartReuseTests(unittest.TestCase):
     def test_nonuniform_scale_is_flagged_as_distortion(self):
         target = dict(self.geometry)
         target["bbox_mm"] = [200.0, 50.0, 20.0]
-        result = self.service.search_similar_parts(target, self.interfaces)[0]
+        result = self.service.search_similar_parts(target, self.interfaces, include_unverified=True)[0]
         self.assertFalse(result["scale_hints"]["uniform_scale_candidate"])
         self.assertIn("Non-uniform", result["scale_hints"]["warning"])
 
@@ -110,7 +110,7 @@ class PartReuseTests(unittest.TestCase):
 
     def test_missing_interface_profile_is_unknown_not_a_match(self):
         self._add_asset(asset_id="ASSET-002", name="Plain Bracket", interfaces=False)
-        results = self.service.search_similar_parts(self.geometry, self.interfaces)
+        results = self.service.search_similar_parts(self.geometry, self.interfaces, include_unverified=True)
         candidate = next(x for x in results if x["asset_id"] == "ASSET-002")
         self.assertEqual(candidate["score_breakdown"]["interfaces"]["state"], "UNKNOWN")
         self.assertNotEqual(candidate["action"], "COPY_AND_REUSE_AFTER_VALIDATION")
@@ -123,7 +123,7 @@ class PartReuseTests(unittest.TestCase):
 
     def test_category_filter_limits_candidates(self):
         results = self.service.search_similar_parts(
-            self.geometry, self.interfaces, category="Motor"
+            self.geometry, self.interfaces, category="Motor", include_unverified=True
         )
         self.assertEqual(results, [])
 
@@ -174,20 +174,21 @@ class PartReuseTests(unittest.TestCase):
         with self.assertRaises(WorkbenchError):
             self.service.register_generated_part("Bad", "Test", path, {})
 
-    def test_derived_generated_part_keeps_parent_and_pending_derivation(self):
+    def test_unverified_source_cannot_be_used_for_copy_on_write_derivation(self):
         path = os.path.join(self.library_root, "derived.step")
         with open(path, "wb") as handle:
             handle.write(b"DERIVED-STEP")
-        result = self.service.register_generated_part(
-            "Modified Bracket", "Bracket", path,
-            {"generation_method": "COPIED_AND_MODIFIED",
-             "source_asset_revision_id": "ASSET-001-R001",
-             "parameters": {"length": 120}},
-        )
-        self.assertIsNotNone(result["derivation"])
-        self.assertEqual(result["derivation"]["status"], "PLANNED")
-        self.assertEqual(result["revision"]["parent_asset_revision_id"], "ASSET-001-R001")
-        self.assertEqual(result["lifecycle_status"], "UNVERIFIED")
+        before = self.store.connection.execute("SELECT COUNT(*) FROM assets").fetchone()[0]
+        with self.assertRaises(WorkbenchError) as caught:
+            self.service.register_generated_part(
+                "Modified Bracket", "Bracket", path,
+                {"generation_method": "COPIED_AND_MODIFIED",
+                 "source_asset_revision_id": "ASSET-001-R001",
+                 "parameters": {"length": 120}},
+            )
+        self.assertEqual(caught.exception.detail.code, "GENERATED_PART_SOURCE_NOT_VERIFIED")
+        after = self.store.connection.execute("SELECT COUNT(*) FROM assets").fetchone()[0]
+        self.assertEqual(before, after)
 
 
 if __name__ == "__main__":
