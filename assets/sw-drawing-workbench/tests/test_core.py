@@ -41,7 +41,8 @@ class CoreTests(unittest.TestCase):
         )
 
     def test_context_validation(self):
-        self.assertIs(self.context().validate(), self.context().__class__ if False else self.context().__class__)
+        context = self.context()
+        self.assertIs(context.validate(), context)
         with self.assertRaises(WorkbenchError):
             ModuleContext("", "R1", "RUN1", "P8", ".").validate()
 
@@ -79,6 +80,13 @@ class CoreTests(unittest.TestCase):
         self.assertTrue(registry.validate("simple", {"name": "part"}))
         with self.assertRaises(WorkbenchError):
             registry.validate("simple", {"name": "part", "extra": True})
+
+    def test_context_schema_file_loads(self):
+        schema_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "schemas"))
+        registry = SchemaRegistry(schema_root)
+        schema_id = registry.load("context.v1.json")
+        self.assertEqual(schema_id, "swwb.context.v1")
+        self.assertTrue(registry.validate(schema_id, self.context().to_dict()))
 
     def test_schema_registry_rejects_path_escape(self):
         with tempfile.TemporaryDirectory() as root:
