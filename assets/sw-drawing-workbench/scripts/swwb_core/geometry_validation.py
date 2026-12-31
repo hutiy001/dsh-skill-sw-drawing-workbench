@@ -196,7 +196,12 @@ def inspect_native_part(doc, sw_native):
     solid_flags = []
     for body in bodies:
         solid_flag = _safe_call(body, "IsSolid")
-        solid_flags.append(solid_flag if isinstance(solid_flag, bool) else None)
+        if isinstance(solid_flag, bool):
+            solid_flags.append(solid_flag)
+        elif isinstance(solid_flag, int) and solid_flag in (0, 1):
+            solid_flags.append(bool(solid_flag))
+        else:
+            solid_flags.append(None)
         faces = list(sw_native._faces(body))
         face_count += len(faces)
         volume = _safe_call(body, "GetVolume")
@@ -233,7 +238,7 @@ def inspect_native_part(doc, sw_native):
         if name:
             feature_names.append(str(name))
     bbox = None
-    if body_boxes:
+    if bodies and len(body_boxes) == len(bodies):
         bbox = {
             "x": (max(box[3] for box in body_boxes) -
                   min(box[0] for box in body_boxes)) * 1000.0,
