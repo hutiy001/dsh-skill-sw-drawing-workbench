@@ -132,6 +132,7 @@ online_catalog:
     require_https: true
     require_same_host_redirect: true
     max_bytes: 262144000
+    approved_redirect_hosts: []   # 仅由受信 provider 配置维护，不读取搜索结果中的跳转白名单
     staging_status: "STAGED_QUARANTINED"
     auto_extract_archives: false
     auto_open_in_solidworks: false
