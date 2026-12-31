@@ -32,7 +32,7 @@ def default_database_path():
 def _write_json(value, stream=None):
     """Write UTF-8 JSON consistently to Windows consoles and redirected pipes."""
     stream = stream or sys.stdout
-    payload = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\\n"
+    payload = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     if not stream.isatty() and hasattr(stream, "buffer"):
         stream.buffer.write(payload.encode("utf-8"))
         stream.buffer.flush()
@@ -102,7 +102,7 @@ def main(argv=None):
                 result = FeatureGraphValidator().validate(graph)
             else:
                 result = FeatureGraphPlanner().plan(graph, request.get("source_context", {}))
-            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            _write_json(result)
             return 0
         if args.command == "acceptance-evaluate":
             with open(args.request_json, "r", encoding="utf-8") as handle:
@@ -112,13 +112,13 @@ def main(argv=None):
                 request.get("evidence", []),
                 require_independent_reviewer=request.get("require_independent_reviewer", True),
             )
-            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            _write_json(result)
             return 0 if result["outcome"] == "ACCEPTED" else 2
         if args.command == "fmea-generate":
             with open(args.request_json, "r", encoding="utf-8") as handle:
                 request = json.load(handle)
             result = generate_fmea(request["graph"], request.get("risk_inputs"))
-            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            _write_json(result)
             return 0
         if args.command in ("index-geometry", "derive-native", "forge-native",
                             "edit-features-plan", "export-step-plan", "design-plan"):
@@ -129,7 +129,7 @@ def main(argv=None):
                     service = GeometryFingerprintService(library)
                     formats = None if args.format == "BOTH" else [args.format]
                     result = service.index_pending(formats=formats, limit=args.limit)
-                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    _write_json(result)
                     return 0 if result["skipped"] == 0 else 2
                 with open(args.request_json, "r", encoding="utf-8") as handle:
                     request = json.load(handle)
@@ -151,15 +151,15 @@ def main(argv=None):
                                 include_unverified=args.include_unverified_sources,
                             )
                     result = DesignWorkflowPlanner().plan(request, reuse_results)
-                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    _write_json(result)
                     return 0
                 if args.command == "edit-features-plan":
                     result = FeatureEditPlanner().plan(request, library.allowed_roots)
-                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    _write_json(result)
                     return 0
                 if args.command == "export-step-plan":
                     result = NativeStepExportService().plan(request, library.allowed_roots)
-                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    _write_json(result)
                     return 0
                 reuse = PartReuseService(library)
                 if args.command == "derive-native":
@@ -177,7 +177,7 @@ def main(argv=None):
                         category=request.get("category", "Unclassified"),
                         output_dir=request["output_dir"],
                     )
-                print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                _write_json(result)
                 return 0
             finally:
                 store.close()
@@ -196,7 +196,7 @@ def main(argv=None):
                 include_unverified=args.include_unverified,
                 limit=args.limit,
             )
-            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            _write_json(result)
             return 0
         finally:
             store.close()
