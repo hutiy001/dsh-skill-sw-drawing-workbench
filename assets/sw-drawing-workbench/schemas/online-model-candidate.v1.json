@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "swwb.online-model-candidate.v1",
+  "title": "Online CAD model candidate",
+  "type": "object",
+  "required": ["candidate_id", "provider_id", "source_tier", "title", "product_url", "license_state", "review_status"],
+  "properties": {
+    "candidate_id": {"type": "string", "minLength": 1},
+    "provider_id": {"type": "string", "minLength": 1},
+    "source_tier": {"type": "string", "enum": ["MANUFACTURER", "AUTHORIZED_DISTRIBUTOR", "SUPPLIER_CATALOG", "AGGREGATOR", "COMMUNITY", "UNKNOWN"]},
+    "title": {"type": "string", "minLength": 1},
+    "manufacturer": {"type": "string"},
+    "part_number": {"type": "string"},
+    "product_url": {"type": "string", "minLength": 1},
+    "cad_download_url": {"type": ["string", "null"]},
+    "cad_format": {"type": "string"},
+    "description": {"type": "string"},
+    "dimensions_mm": {"type": "object"},
+    "license_state": {"type": "string", "enum": ["UNKNOWN", "REVIEW_REQUIRED", "ALLOWED_FOR_LOCAL_CAD", "RESTRICTED"]},
+    "license_summary": {"type": "string"},
+    "license_evidence_ref": {"type": "string"},
+    "review_status": {"type": "string", "enum": ["PENDING_REVIEW", "REVIEW_REQUIRED", "LICENSE_APPROVED", "REJECTED", "DOWNLOADED_QUARANTINED"]},
+    "metadata": {"type": "object"}
+  },
+  "additionalProperties": false
+}
