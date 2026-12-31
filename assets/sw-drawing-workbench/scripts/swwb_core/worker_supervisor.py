@@ -69,7 +69,8 @@ class WorkerSupervisor(object):
             request = validate_worker_request(request)
         except WorkerProtocolError as exc:
             raise WorkerSupervisorError(exc.code, str(exc))
-        timeout_seconds = timeout_seconds or request["timeout_ms"] / 1000.0
+        if timeout_seconds is None:
+            timeout_seconds = request["timeout_ms"] / 1000.0
         if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
             raise WorkerSupervisorError("WORKER_TIMEOUT_INVALID", "timeout_seconds must be numeric")
         if timeout_seconds <= 0 or timeout_seconds > MAX_WORKER_RUNTIME_SECONDS:
