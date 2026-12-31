@@ -48,7 +48,7 @@ metadata:
 **V2.1 D3-C 原生参数化修改与 PartForge 生成**：
 - 首选本地当前 VERIFIED 的原生 SLDPRT；只有用户明确授权修改设计输入、且目标维度已有明确 SolidWorks 标识时，才可执行 copy-on-write 派生。
 - 派生前必须确认 source_asset_revision_id、source_file_id、当前 revision、资产 VERIFIED 状态、文件 ACTIVE 状态及文件 SHA-256 与索引一致。仅允许在已注册模型库根目录内创建新文件；不得覆盖或修改源文件。
-- 每个尺寸变更必须给出精确维度名（例如 D1@Sketch1）、expected_current_mm、value_mm、min_mm、max_mm；缺少工程边界或当前值与基线不符时立即停止，不得猜测尺寸名、默认值或上下限。
+- 每个尺寸变更必须给出精确维度名（例如 D1@Sketch1）、expected_current_mm、value_mm、min_mm、max_mm，并显式给出 configuration_name；目标配置必须与 SolidWorks 当前活动配置完全一致。仅支持线性长度尺寸（mm），角度/半径/直径/未知类型均失败关闭。缺少工程边界或当前值与基线不符时立即停止，不得猜测尺寸名、默认值或上下限。
 - 通过 derive-native 请求 JSON 调用隔离的 SolidWorks 2024 worker。worker 只打开暂存副本，修改命名驱动尺寸，重建、读回尺寸并采集几何指标，再 SaveAs 到新路径。源文件哈希必须在前后保持一致。
 - 无适用的原生参数化源模型时，只有在 PartForge 已有原型且规格/参数已确认的情况下，才可调用 forge-native。PartForge 在隔离进程生成 STEP，再由 SolidWorks 2024 导入并另存为 SLDPRT。STEP 导入的 SLDPRT 只有可编辑 B-rep，不得声称保留了 PartForge 原生草图/拉伸特征历史。
 - 两条路径产生的新资产一律登记为 UNVERIFIED。几何、接口和标准字段是生成/分析证据，不是强度、寿命、材料、GD&T、配合或标准认证；未经独立工程与许可验证不得升级 VERIFIED。
