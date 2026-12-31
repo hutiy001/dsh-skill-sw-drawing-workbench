@@ -143,9 +143,20 @@ def _validate_feature_graph_payload(payload):
         graph = json.load(handle)
     validated = FeatureGraphValidator().validate(graph)
     supported = {"sketch_profile", "extrude", "cut_extrude"}
-    unsupported = sorted(set(node["operation"] for node in validated["graph"]["nodes"]) - supported)
+    graph_nodes = validated["graph"]["nodes"]
+    unsupported = sorted(set(node["operation"] for node in graph_nodes) - supported)
     if unsupported:
         raise ValueError("G2 does not support Feature Graph operations: " + ", ".join(unsupported))
+    by_id = {node["id"]: node for node in graph_nodes}
+    for node in graph_nodes:
+        operation = node["operation"]
+        if operation == "sketch_profile" and not isinstance(node.get("geometry"), dict):
+            raise ValueError("G2 execution requires explicit sketch_profile.geometry")
+        if operation in ("extrude", "cut_extrude"):
+            profile_deps = [dep for dep in node.get("depends_on", [])
+                            if by_id[dep]["operation"] == "sketch_profile"]
+            if len(profile_deps) != 1:
+                raise ValueError("G2 extrude/cut_extrude requires exactly one sketch_profile dependency")
     return graph_path, output_path, template_path, approval, context
 
 
