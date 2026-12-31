@@ -1,0 +1,18 @@
+{
+  "$id": "swwb.module-result.v1",
+  "type": "object",
+  "required": ["result_schema", "module_id", "run_id", "status", "output_artifacts", "evidence_ids", "warnings", "errors", "duration_ms"],
+  "additionalProperties": false,
+  "properties": {
+    "result_schema": {"type": "string", "enum": ["swwb.module-result.v1"]},
+    "module_id": {"type": "string", "minLength": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "status": {"type": "string", "enum": ["SUCCEEDED", "FAILED", "BLOCKED", "PARTIAL", "CANCELLED"]},
+    "input_fingerprint": {"type": "string"},
+    "output_artifacts": {"type": "array", "items": {"type": "string"}},
+    "evidence_ids": {"type": "array", "items": {"type": "string"}},
+    "warnings": {"type": "array", "items": {"type": "string"}},
+    "errors": {"type": "array", "items": {"type": "object"}},
+    "duration_ms": {"type": "integer", "minimum": 0}
+  }
+}

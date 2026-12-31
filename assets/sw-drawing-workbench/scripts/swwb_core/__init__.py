@@ -1,0 +1,44 @@
+"""SW Workbench V2 core compatibility foundation."""
+
+from .errors import ErrorCategory, WorkbenchError
+from .error_codes import ErrorCode, is_known_error_code
+from .protocol import ExecutionStatus, ModuleContext, ModuleResult, WorkbenchModule
+from .version import API_VERSION, SCHEMA_VERSION, WORKBENCH_VERSION
+from .store import WorkbenchStore
+from .projects import ProjectManager
+from .revisions import RevisionManager
+from .artifacts import ArtifactRegistry, sha256_file
+from .evidence import EvidenceBus
+from .dependencies import DependencyGraph
+from .asset_library import AssetLibrary
+from .online_catalog import (
+    CatalogCandidate, CatalogProvider, CallableCatalogProvider, CatalogSearchService,
+)
+from .download_manager import CADDownloadManager
+
+__all__ = [
+    "API_VERSION",
+    "SCHEMA_VERSION",
+    "WORKBENCH_VERSION",
+    "ErrorCategory",
+    "ErrorCode",
+    "is_known_error_code",
+    "WorkbenchError",
+    "ExecutionStatus",
+    "ModuleContext",
+    "ModuleResult",
+    "WorkbenchModule",
+    "WorkbenchStore",
+    "ProjectManager",
+    "RevisionManager",
+    "ArtifactRegistry",
+    "EvidenceBus",
+    "DependencyGraph",
+    "AssetLibrary",
+    "CatalogCandidate",
+    "CatalogProvider",
+    "CallableCatalogProvider",
+    "CatalogSearchService",
+    "CADDownloadManager",
+    "sha256_file",
+]

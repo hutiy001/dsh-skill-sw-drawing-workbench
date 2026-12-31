@@ -7,7 +7,7 @@ allowed-tools: Read, Write, Edit, ops_bash
 triggers: ["用 SolidWorks 2024 生成装配体", "根据这段设计方案自动装配", "文字生成 SW 装配体图纸", "SW2024 自动装配", "SolidWorks 装配体自动化", "检查是不是真装配体"]
 metadata:
   workbench_name: "SW工作台"
-  version: "1.8.3.8"
+  version: "2.0.1"
   solidworks_version: "2024"
   execution_path: "native comtypes (no VBA)"
   builder: "scripts/build_assembly.py"
@@ -32,6 +32,28 @@ metadata:
 > 常用子命令：`probe` / `selftest` / `selftest --full` / `scan <run_dir>` /
 > `run <script.py> --args...`。入口会自动固定 `PYTHONUTF8=1`，避免中文 Windows
 > 控制台把 `✓` / `↔` 打成 GBK 崩溃。
+>
+> **本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。资产索引默认存放在当前 Windows 用户的 LOCALAPPDATA\SWWorkbench\state\workbench.sqlite3（可通过 DSH_SW_WORKBENCH_HOME 覆盖），与原始模型库分离。
+>
+> 先执行 root-add，再展示 scan-preview 的文件数、格式分布、候选分组和容量；用户明确确认后才能执行 scan --confirm。原始 CAD 文件只读。后续默认增量扫描；停用根目录只停止扫描，不删除索引或源文件。
+>
+> ```bash
+> PY="${DSH_SW_PYTHON:-python}"
+> T="${SKILL_ROOT:-<插件资源目录>}"
+> $PY $T/scripts/asset_library.py setup-status
+> # 若 first_run_required=true，先询问用户模型库实际目录；用户提供后再登记：
+> $PY $T/scripts/asset_library.py root-add --path "<用户提供的模型库目录>"
+> $PY $T/scripts/asset_library.py root-list
+> # 模型库整体移动后，更新根目录路径并保留逻辑资产 ID：
+> $PY $T/scripts/asset_library.py root-move --root-id "<ROOT-ID>" --path "<新的模型库目录>"
+> $PY $T/scripts/asset_library.py scan-preview --root-id "<ROOT-ID>"
+> # 必须向用户展示预览中的文件数、格式、容量和 preview_id。
+> # 取得用户对这次预览的明确确认后，原样传递 preview_id：
+> $PY $T/scripts/asset_library.py scan --root-id "<ROOT-ID>" --preview-id "<PREVIEW-ID>" --confirm
+> # 若提示 ASSET_SCAN_PREVIEW_STALE，重新展示返回的新预览并再次取得确认；旧 token 不可复用。
+> # 需要全量重新计算文件 Hash 时：
+> $PY $T/scripts/asset_library.py scan --root-id "<ROOT-ID>" --preview-id "<PREVIEW-ID>" --confirm --full
+> ```
 >
 > **DSH 模型调用策略（一律用当前会话选定的模型，2026-12-01 用户拍板）**：
 > SW 工作台**只使用用户在当前会话中选定的那一个模型**：用户选了什么就用什么——
@@ -523,6 +545,15 @@ envelope:
 > `webshape_forge`→url+forge_type+spec；`partforge`→forge_type+spec；
 > `derived_geometry`→`derived_from`（由哪个已检索零件的尺寸推导；**真实硬件改用
 > 它时必须写 `fallback_reason`**——近似建模声明，不许偷偷方块化）。
+>
+> **V2.1 在线模型检索与下载纪律（T1）**：
+> - 优先顺序：制造商官方目录 → 授权经销商 → 供应商目录平台 → 聚合目录 → 社区模型。
+> - 每个候选必须保留 provider、产品页 URL、制造商、料号、CAD 格式、规格尺寸和检索词；没有直接 CAD 下载地址时只提供产品页/官方门户入口，不猜测下载 URL。
+> - 搜索结果默认是候选，不是许可结论。许可状态为 UNKNOWN / REVIEW_REQUIRED / ALLOWED_FOR_LOCAL_CAD / RESTRICTED；只有人工审查并留下证据引用，才允许进入下载步骤。
+> - 外部下载必须 HTTPS、限制大小、校验最终重定向主机、计算 SHA-256，并进入隔离目录；不自动解压、不自动打开 SolidWorks、不自动标记 VERIFIED。
+> - TraceParts API 需要授权 API Key 和下载者身份字段，必须由用户明确同意后才配置；3Dfindit 初期走官方门户/用户授权交接，不抓取未公开接口。
+> - 「免费可下载」不等于允许再分发、公开托管或任意商业复用；许可范围必须逐项记录。
+>
 > 缺声明 / 写 `design_brief` / `forge_type` 锻造不出来 / 证据空填 →
 > **121 号退出码直接拒绝**（真机事故 pc-case-atx-002：每件尺寸都检索过，
 > 主板/电源/散热器却全画成长方体——形状没出处，spec 闸全绿也照样是假零件）。

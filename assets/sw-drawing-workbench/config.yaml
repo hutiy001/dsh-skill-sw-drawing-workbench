@@ -1,9 +1,9 @@
 name: sw-drawing-workbench
-# 工作台对外名称（v1.8.2）：用户口中的「SW工作台」
+# 工作台对外名称：用户口中的「SW工作台」
 workbench_name: "SW工作台"
 # 流程唯一真源：改流程先改 references/workflow.md
 workflow_doc: "references/workflow.md"
-version: "1.8.2"
+version: "2.0.1"
 license: MIT
 
 # 仅作元数据/检索用；真正决定是否激活的是 SKILL.md 的 description 与触发条件
@@ -49,6 +49,94 @@ runtime:
     - opencv-python    # 仅图像/照片输入路线需要（image2part.py / webshape.py 硬依赖）
     - pillow           # 仅图像/照片输入路线需要（DPI 估算 / 尺寸 OCR）
     - build123d        # 仅零件锻造路线需要（partforge.py 硬依赖，步骤 2.5）
+
+storage:
+  backend: "sqlite"
+  database: "state/workbench.sqlite3"
+  journal_mode: "WAL"
+  busy_timeout_ms: 30000
+  project_scoped: true
+
+asset_library:
+  backend: "sqlite"
+  legacy_index: "partlib/index.json"
+  migration_mode: "metadata_only"
+  default_lifecycle_status: "QUARANTINED"
+  require_license_evidence: true
+  require_current_validation_evidence: true
+  root_registry:
+    backend: "sqlite"
+    table: "library_roots"
+    first_run: "ask_user_to_select"
+    allow_multiple_roots: true
+    never_scan_unregistered_paths: true
+    never_modify_source_files: true
+    disable_means: "stop_scanning_keep_indexed_assets"
+  scan:
+    default_mode: "INCREMENTAL"
+    require_preview_before_scan: true
+    require_explicit_confirmation: true
+    confirmation_bound_to_preview_id: true
+    preview_manifest_fingerprint: "relative-path+format+size+mtime-ns"
+    preview_tokens_single_use: true
+    stale_preview_requires_new_confirmation: true
+    hash_on_first_import: true
+    compare_size_and_mtime_before_rehash: true
+    full_rescan_available: true
+    excluded_directories: [".git", ".svn", "__pycache__", "node_modules", "_archive", "_deprecated_fork", "quarantine"]
+    skip_symlinks: true
+    missing_file_policy: "mark_missing_keep_record"
+  allowed_roots: []          # 仅兼容显式部署配置；交互注册的根目录持久化在 SQLite
+  search:
+    default_statuses: ["VERIFIED"]
+    include_unverified_by_default: false
+  fingerprints:
+    geometry_algorithm: "descriptor-v1"
+    interface_algorithm: "descriptor-v1"
+    default_units: "mm"
+    default_coordinate_system: "CS-WORLD"
+  derivation:
+    strategy: "copy_on_write"
+    require_dependency_closure: true
+    require_reference_rebind_evidence: true
+    require_independent_validation: true
+
+online_catalog:
+  enabled_by_default: false
+  provider_adapters: "explicitly_injected"
+  provider_priority:
+    - "MANUFACTURER"
+    - "AUTHORIZED_DISTRIBUTOR"
+    - "SUPPLIER_CATALOG"
+    - "AGGREGATOR"
+    - "COMMUNITY"
+  initial_targets:
+    traceparts:
+      mode: "authorized_api_only"
+      enabled: false
+      requires_api_key: true
+      requires_explicit_identity_consent: true
+      default_download: "blocked"
+    3dfindit:
+      mode: "official_portal_user_handoff"
+      enabled: false
+      scraping: false
+  license:
+    default_state: "UNKNOWN"
+    require_human_review: true
+    require_evidence_reference: true
+    allow_download_only_for: ["ALLOWED_FOR_LOCAL_CAD"]
+    redistribution_permission_inferred: false
+  download:
+    transport: "host_injected"
+    require_https: true
+    require_same_host_redirect: true
+    max_bytes: 262144000
+    approved_redirect_hosts: []   # 仅由受信 provider 配置维护，不读取搜索结果中的跳转白名单
+    staging_status: "STAGED_QUARANTINED"
+    auto_extract_archives: false
+    auto_open_in_solidworks: false
+    auto_mark_verified: false
 
 paths:
   run_root: "C:/cad/run"

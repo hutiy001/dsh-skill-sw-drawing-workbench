@@ -1,0 +1,39 @@
+name: SW Workbench Phase A
+
+on:
+  push:
+    branches:
+      - develop/v2.0.1
+      - develop/v2.1-phase-d
+  pull_request:
+    branches:
+      - main
+      - develop/v2.0.1
+      - develop/v2.1-phase-d
+
+concurrency:
+  group: phase-a-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-and-bundle:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.8", "3.12"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify DSH bundle
+        run: npm run verify
+      - name: Run V2 core unit tests
+        run: npm run test:core

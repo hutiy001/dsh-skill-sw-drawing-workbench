@@ -1,0 +1,35 @@
+{
+  "$id": "swwb.project.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifest_schema",
+    "project_id",
+    "name",
+    "workspace_root",
+    "metadata"
+  ],
+  "properties": {
+    "manifest_schema": {
+      "type": "string",
+      "enum": [
+        "swwb.project.v1"
+      ]
+    },
+    "project_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace_root": {
+      "type": "string",
+      "minLength": 1
+    },
+    "metadata": {
+      "type": "object"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "$id": "swwb.asset-dependency.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "upstream_revision_id",
+    "downstream_revision_id",
+    "relation"
+  ],
+  "properties": {
+    "upstream_revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "downstream_revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "relation": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}
