@@ -9,7 +9,9 @@ from __future__ import print_function
 
 import json
 import math
+import hashlib
 import os
+import re
 import sys
 
 
@@ -18,6 +20,14 @@ def _finite(value):
         return math.isfinite(float(value))
     except (TypeError, ValueError):
         return False
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _prop(obj, name):
@@ -159,11 +169,30 @@ def execute(request):
     output_path = os.path.realpath(request["output_path"])
     if not os.path.isfile(input_path) or not input_path.lower().endswith(".sldprt"):
         raise ValueError("Input must be an existing staged SLDPRT copy")
-    if os.path.exists(output_path) or not output_path.lower().endswith(".sldprt"):
-        raise ValueError("Output must be a new SLDPRT path")
+    if (os.path.exists(output_path) or not output_path.lower().endswith(".sldprt")
+            or os.path.normcase(input_path) == os.path.normcase(output_path)):
+        raise ValueError("Output must be a distinct new SLDPRT path")
     dimensions = request.get("dimensions")
     if not isinstance(dimensions, list) or not dimensions:
         raise ValueError("At least one dimension change is required")
+    seen = set()
+    for item in dimensions:
+        if not isinstance(item, dict):
+            raise ValueError("Every dimension change must be an object")
+        name = str(item.get("name") or "")
+        if (not re.match(r"^[A-Za-z0-9_@.\\-]{1,128}$", name) or name in seen):
+            raise ValueError("Invalid or duplicate SolidWorks dimension ID")
+        seen.add(name)
+        values = [item.get(key) for key in (
+            "expected_current_mm", "value_mm", "min_mm", "max_mm",
+            "baseline_tolerance_mm")]
+        if not all(_finite(value) and float(value) > 0 for value in values):
+            raise ValueError("Dimension values, bounds and baseline tolerance must be finite and positive")
+        if float(item["min_mm"]) > float(item["max_mm"]):
+            raise ValueError("Dimension minimum exceeds maximum")
+        if not float(item["min_mm"]) <= float(item["value_mm"]) <= float(item["max_mm"]):
+            raise ValueError("Dimension target is outside approved bounds")
+    staged_hash_before = _sha256(input_path)
 
     import sw_native as native
     sw, _how = native.connect(visible=True)
@@ -198,7 +227,14 @@ def execute(request):
         changed.append({"name": name, "before_mm": current_mm,
                         "requested_mm": target, "unit": "mm"})
 
-    native.rebuild(doc)
+    rebuild_result = native.rebuild(doc)
+    if rebuild_result is False:
+        try:
+            rebuild_result = doc.EditRebuild3()
+        except Exception:
+            raise RuntimeError("SolidWorks rebuild failed")
+        if rebuild_result is False:
+            raise RuntimeError("SolidWorks rebuild returned failure")
     readback = []
     for item in dimensions:
         parameter = doc.Parameter(str(item["name"]))
@@ -214,6 +250,8 @@ def execute(request):
         raise RuntimeError("SolidWorks SaveAs did not create a new output file")
     if not os.path.isfile(output_path) or os.path.getsize(output_path) <= 0:
         raise RuntimeError("Derived SLDPRT output is missing or empty")
+    if _sha256(input_path) != staged_hash_before:
+        raise RuntimeError("SolidWorks modified the staged source copy; refusing to confirm derivation")
     return {
         "status": "EDITED_AND_REBUILT",
         "solidworks_version": str(_prop(sw, "RevisionNumber") or "UNKNOWN"),
