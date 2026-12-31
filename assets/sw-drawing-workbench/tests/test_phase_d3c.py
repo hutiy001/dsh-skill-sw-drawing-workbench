@@ -1,7 +1,10 @@
 """D3-C tests for dimension safety, source gating and output isolation."""
 import hashlib
+import importlib.util
 import os
 import sys
+import tempfile
+import types
 import tempfile
 import unittest
 
@@ -101,6 +104,63 @@ class DimensionValidationTests(unittest.TestCase):
         item["name"] = "../D1@Sketch1"
         with self.assertRaises(WorkbenchError):
             validate_dimension_changes([item])
+
+
+def _fake_partforge_generator(p):
+    return None
+
+
+def _load_forge_worker():
+    path = os.path.join(SCRIPTS, "partforge_generation_worker.py")
+    spec = importlib.util.spec_from_file_location("d3c_partforge_worker", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PartForgeWorkerContractTests(unittest.TestCase):
+    def setUp(self):
+        self.fake = types.ModuleType("partforge")
+        self.fake.REGISTRY = {"hex_bolt": (_fake_partforge_generator, "外六角螺栓", "M8x40")}
+        self.fake.resolve_type = lambda value: value if value in self.fake.REGISTRY else None
+        self.fake.parse_spec = lambda key, spec: {"d": 8.0, "L": 40.0}
+        def forge(key, params, out_path, name=None):
+            with open(out_path, "wb") as handle:
+                handle.write(b"ISO-10303-21;")
+            return {"type": key, "params": params, "standard_verified": True}
+        self.fake.forge = forge
+        self.old = sys.modules.get("partforge")
+        sys.modules["partforge"] = self.fake
+        self.worker = _load_forge_worker()
+        self.temp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        if self.old is None:
+            sys.modules.pop("partforge", None)
+        else:
+            sys.modules["partforge"] = self.old
+        self.temp.cleanup()
+
+    def test_worker_generates_step_with_explicit_parameter_dict(self):
+        output = os.path.join(self.temp.name, "part.step")
+        result = self.worker.generate({
+            "archetype": "hex_bolt", "spec": "M8x40",
+            "parameters": {"s": 13.0}, "name": "M8 bolt",
+            "step_path": output,
+        })
+        self.assertEqual(result["status"], "PARTFORGE_STEP_GENERATED")
+        self.assertTrue(os.path.isfile(output))
+        self.assertEqual(result["parameters"]["s"], 13.0)
+
+    def test_worker_rejects_unknown_parameter_keys(self):
+        output = os.path.join(self.temp.name, "bad.step")
+        with self.assertRaises(ValueError):
+            self.worker.generate({
+                "archetype": "hex_bolt", "spec": "M8x40",
+                "parameters": {"invented_parameter": 1},
+                "step_path": output,
+            })
+        self.assertFalse(os.path.exists(output))
 
 
 class NativeDerivationPlanTests(unittest.TestCase):
