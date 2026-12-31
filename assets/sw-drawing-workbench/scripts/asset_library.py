@@ -56,6 +56,28 @@ def main(argv=None):
 
     sub.add_parser("duplicates", help="Report exact physical-file hash duplicates; never auto-merge")
 
+    root_add = sub.add_parser("root-add", help="Register a user-selected local model library root")
+    root_add.add_argument("--path", required=True)
+    root_add.add_argument("--label")
+    root_add.add_argument("--scan-mode", choices=["FULL", "INCREMENTAL"], default="INCREMENTAL")
+
+    root_list = sub.add_parser("root-list", help="List registered model library roots")
+    root_list.add_argument("--include-disabled", action="store_true")
+
+    root_disable = sub.add_parser("root-disable", help="Disable a root without deleting indexed assets")
+    root_disable.add_argument("--root-id", required=True)
+
+    root_enable = sub.add_parser("root-enable", help="Re-enable a previously registered root")
+    root_enable.add_argument("--root-id", required=True)
+
+    preview = sub.add_parser("scan-preview", help="Preview a registered root without indexing files")
+    preview.add_argument("--root-id", required=True)
+
+    scan = sub.add_parser("scan", help="Index a registered root after explicit user confirmation")
+    scan.add_argument("--root-id", required=True)
+    scan.add_argument("--confirm", action="store_true",
+                      help="Required acknowledgement after reviewing scan-preview")
+
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("a command is required")
@@ -81,6 +103,28 @@ def main(argv=None):
             _json_print(result)
             return 0
         library = AssetLibrary(store)
+        if args.command == "root-add":
+            _json_print(library.register_library_root(
+                args.path, label=args.label, scan_mode=args.scan_mode,
+            ))
+            return 0
+        if args.command == "root-list":
+            _json_print({"roots": library.list_library_roots(
+                include_disabled=args.include_disabled,
+            )})
+            return 0
+        if args.command == "root-disable":
+            _json_print(library.set_library_root_enabled(args.root_id, False))
+            return 0
+        if args.command == "root-enable":
+            _json_print(library.set_library_root_enabled(args.root_id, True))
+            return 0
+        if args.command == "scan-preview":
+            _json_print(library.preview_library_scan(args.root_id))
+            return 0
+        if args.command == "scan":
+            _json_print(library.scan_library_root(args.root_id, confirm=args.confirm))
+            return 0
         if args.command == "search":
             _json_print({
                 "query": args.q,
