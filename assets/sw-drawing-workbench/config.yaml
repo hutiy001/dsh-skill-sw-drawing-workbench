@@ -57,6 +57,28 @@ storage:
   busy_timeout_ms: 30000
   project_scoped: true
 
+asset_library:
+  backend: "sqlite"
+  legacy_index: "partlib/index.json"
+  migration_mode: "metadata_only"
+  default_lifecycle_status: "QUARANTINED"
+  require_license_evidence: true
+  require_current_validation_evidence: true
+  allowed_roots: []          # 必须由部署者显式配置；不自动信任旧索引中的绝对路径
+  search:
+    default_statuses: ["VERIFIED"]
+    include_unverified_by_default: false
+  fingerprints:
+    geometry_algorithm: "descriptor-v1"
+    interface_algorithm: "descriptor-v1"
+    default_units: "mm"
+    default_coordinate_system: "CS-WORLD"
+  derivation:
+    strategy: "copy_on_write"
+    require_dependency_closure: true
+    require_reference_rebind_evidence: true
+    require_independent_validation: true
+
 paths:
   run_root: "C:/cad/run"
   quarantine: "C:/cad/run/quarantine"
