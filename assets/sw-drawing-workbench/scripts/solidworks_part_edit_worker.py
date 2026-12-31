@@ -180,7 +180,7 @@ def execute(request):
         if not isinstance(item, dict):
             raise ValueError("Every dimension change must be an object")
         name = str(item.get("name") or "")
-        if (not re.match(r"^[A-Za-z0-9_@.\\-]{1,128}$", name) or name in seen):
+        if (not name or len(name) > 128 or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@.-" for ch in name) or name in seen):
             raise ValueError("Invalid or duplicate SolidWorks dimension ID")
         seen.add(name)
         values = [item.get(key) for key in (
