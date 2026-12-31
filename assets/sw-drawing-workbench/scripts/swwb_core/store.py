@@ -117,6 +117,13 @@ class WorkbenchStore:
                 CREATE INDEX IF NOT EXISTS idx_events_project
                     ON events(project_id, occurred_at);
             """)
+        evidence_columns = {
+            row["name"] for row in self.connection.execute("PRAGMA table_info(evidence)").fetchall()
+        }
+        if "input_fingerprints_json" not in evidence_columns:
+            self.connection.execute(
+                "ALTER TABLE evidence ADD COLUMN input_fingerprints_json TEXT NOT NULL DEFAULT '{}'"
+            )
 
     @contextmanager
     def transaction(self):
