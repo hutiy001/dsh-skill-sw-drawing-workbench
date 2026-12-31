@@ -78,15 +78,33 @@
           },
           "score_breakdown": {
             "type": "object"
+          },
+          "lifecycle_status": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "physical_files": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "manifest": {
+            "type": "object"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       }
     },
     "generation_requirements": {
-      "type": [
-        "object",
-        "null"
-      ]
+      "type": "object"
     },
     "automatic_model_library_registration": {
       "type": "string",
