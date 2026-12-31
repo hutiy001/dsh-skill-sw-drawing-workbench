@@ -1,0 +1,64 @@
+{
+  "$id": "swwb.derivation.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "derivation_id",
+    "parent_asset_revision_id",
+    "child_asset_revision_id",
+    "operation_plan",
+    "dependency_closure",
+    "source_hashes",
+    "reference_map",
+    "validation_refs",
+    "status"
+  ],
+  "properties": {
+    "derivation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "parent_asset_revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "child_asset_revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "operation_plan": {
+      "type": "object"
+    },
+    "dependency_closure": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "source_hashes": {
+      "type": "object"
+    },
+    "reference_map": {
+      "type": "object"
+    },
+    "rebind_evidence_ref": {
+      "type": "string"
+    },
+    "validation_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "PLANNED",
+        "MAPPED_PENDING_VALIDATION",
+        "COMPLETE",
+        "STALE",
+        "FAILED"
+      ]
+    }
+  }
+}
