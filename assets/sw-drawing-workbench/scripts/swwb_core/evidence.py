@@ -20,6 +20,15 @@ class EvidenceBus:
     def record(self, evidence_id, project_id, revision_id, check_id, status, producer,
                method, tool_version, result, subject_artifact_id=None, input_refs=None,
                actor="evidence-bus"):
+        if not all(isinstance(value, str) and value.strip()
+                   for value in (evidence_id, project_id, revision_id, check_id,
+                                 producer, method, tool_version)):
+            raise WorkbenchError("EVIDENCE_INPUT_INVALID",
+                                 "Evidence identity, check, producer, method and tool version are required",
+                                 category=ErrorCategory.INPUT)
+        if not isinstance(result, dict):
+            raise WorkbenchError("EVIDENCE_RESULT_INVALID", "Evidence result must be an object",
+                                 category=ErrorCategory.INPUT)
         if status not in EVIDENCE_STATUSES:
             raise WorkbenchError("EVIDENCE_STATUS_INVALID", "Unsupported evidence status",
                                  category=ErrorCategory.INPUT,
@@ -113,12 +122,14 @@ class EvidenceBus:
         captured = json.loads(evidence["input_fingerprints_json"] or "{}")
         for ref in json.loads(evidence["input_refs_json"]):
             upstream_artifact = self.store.get_row("artifacts", "artifact_id", ref)
+            upstream_evidence = self.store.get_row("evidence", "evidence_id", ref)
+            if not upstream_artifact and not upstream_evidence:
+                return False
             if upstream_artifact and (
                 upstream_artifact["status"] != "ACTIVE"
                 or captured.get(ref, {}).get("content_hash") != upstream_artifact["content_hash"]
             ):
                 return False
-            upstream_evidence = self.store.get_row("evidence", "evidence_id", ref)
             if upstream_evidence and (
                 upstream_evidence["status"] != "PASS"
                 or upstream_evidence["revision_id"] != revision_id
