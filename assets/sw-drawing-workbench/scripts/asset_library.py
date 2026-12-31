@@ -185,12 +185,14 @@ def main(argv=None):
             return 0
         parser.error("unsupported command")
     except Exception as exc:
-        _json_print({
+        payload = {
             "status": "failed",
             "error_type": type(exc).__name__,
             "message": str(exc),
-            "details": getattr(exc, "details", {}),
-        })
+        }
+        if hasattr(exc, "to_dict"):
+            payload["error"] = exc.to_dict()
+        _json_print(payload)
         return 1
     finally:
         if store is not None:
