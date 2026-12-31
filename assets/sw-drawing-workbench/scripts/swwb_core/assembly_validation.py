@@ -66,13 +66,22 @@ def _entity(value, path):
     match = CYLINDER.match(value.strip())
     if match:
         kind = match.group(1).upper()
-        radius = _number(float(match.group(2)), path + ".radius", 0.000001)
-        xyz = [_number(float(match.group(i)), path + ".coordinate") for i in (3, 4, 5)]
+        try:
+            radius_raw = float(match.group(2))
+            xyz_raw = [float(match.group(i)) for i in (3, 4, 5)]
+        except (TypeError, ValueError):
+            _fail("ASSEMBLY_ENTITY_INVALID", "Cylinder entity contains a non-numeric value", path)
+        radius = _number(radius_raw, path + ".radius", 0.000001)
+        xyz = [_number(item, path + ".coordinate") for item in xyz_raw]
         return {"kind": kind, "radius_mm": radius, "world_mm": xyz}
     match = PLANE.match(value.strip())
     if match:
+        try:
+            offset = float(match.group(2))
+        except (TypeError, ValueError):
+            _fail("ASSEMBLY_ENTITY_INVALID", "Plane entity contains a non-numeric offset", path)
         return {"kind": match.group(1).upper(),
-                "offset_mm": _number(float(match.group(2)), path + ".offset")}
+                "offset_mm": _number(offset, path + ".offset")}
     _fail("ASSEMBLY_ENTITY_INVALID",
           "Entity must be CYL[XYZ]:radius@x,y,z or PLANEX/Y/Z:offset", path)
 
