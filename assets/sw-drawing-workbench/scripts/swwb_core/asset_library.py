@@ -1,0 +1,796 @@
+"""Local CAD asset intelligence: logical assets, revisions, files, fingerprints and derivations.
+
+This module is metadata/index orchestration. It does not pretend to edit SolidWorks
+assembly references; a CAD adapter must produce a current PASS rebind evidence record.
+"""
+from __future__ import absolute_import
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import unicodedata
+import uuid
+
+from .errors import ErrorCategory, WorkbenchError
+from .evidence import EvidenceBus
+from .protocol import stable_fingerprint
+from .store import json_dumps, utc_now
+
+
+ASSET_STATES = {"QUARANTINED", "UNVERIFIED", "VERIFIED", "DEPRECATED", "RESTRICTED"}
+REVISION_STATES = {"ACTIVE", "SUPERSEDED", "STALE", "QUARANTINED"}
+FILE_STATES = {"ACTIVE", "MISSING", "STALE", "QUARANTINED", "RESTRICTED"}
+FINGERPRINT_TYPES = {"GEOMETRY", "INTERFACE"}
+DERIVATION_STATES = {
+    "PLANNED", "MAPPED_PENDING_VALIDATION", "COMPLETE", "STALE", "FAILED"
+}
+SUPPORTED_FORMATS = {
+    ".sldprt": "SLDPRT", ".sldasm": "SLDASM", ".slddrw": "SLDDRW",
+    ".step": "STEP", ".stp": "STEP", ".stl": "STL", ".igs": "IGES",
+    ".iges": "IGES", ".pdf": "PDF", ".dxf": "DXF", ".dwg": "DWG",
+    ".x_t": "PARASOLID", ".x_b": "PARASOLID", ".3mf": "3MF",
+    ".obj": "OBJ", ".png": "PNG", ".jpg": "IMAGE", ".jpeg": "IMAGE",
+}
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return "sha256:" + digest.hexdigest()
+
+
+def _safe_id(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise WorkbenchError("ASSET_INPUT_INVALID", field + " is required",
+                             category=ErrorCategory.INPUT)
+    return value.strip()
+
+
+def _normal(value):
+    return unicodedata.normalize("NFKC", str(value or "")).casefold().strip()
+
+
+class AssetLibrary:
+    """SQLite-backed logical asset registry with explicit filesystem trust roots."""
+
+    def __init__(self, store, allowed_roots=None):
+        self.store = store
+        self.allowed_roots = []
+        for root in (allowed_roots or []):
+            self.add_allowed_root(root)
+        self.evidence = EvidenceBus(store)
+
+    def add_allowed_root(self, root):
+        if not isinstance(root, str) or not root.strip():
+            raise WorkbenchError("ASSET_ROOT_INVALID", "Allowed asset root is required",
+                                 category=ErrorCategory.INPUT)
+        canonical = os.path.realpath(os.path.abspath(root))
+        if not os.path.isdir(canonical):
+            raise WorkbenchError("ASSET_ROOT_MISSING", "Allowed asset root does not exist",
+                                 category=ErrorCategory.IO, details={"root": canonical})
+        if canonical not in self.allowed_roots:
+            self.allowed_roots.append(canonical)
+        return canonical
+
+    def _resolve_allowed_file(self, path):
+        if not isinstance(path, str) or not path.strip():
+            raise WorkbenchError("ASSET_FILE_PATH_INVALID", "Physical file path is required",
+                                 category=ErrorCategory.INPUT)
+        canonical = os.path.realpath(os.path.abspath(path))
+        allowed = False
+        for root in self.allowed_roots:
+            try:
+                if os.path.commonpath([root, canonical]) == root:
+                    allowed = True
+                    break
+            except ValueError:
+                continue
+        if not allowed:
+            raise WorkbenchError(
+                "ASSET_PATH_FORBIDDEN",
+                "Physical asset file must remain inside an explicitly allowed root",
+                category=ErrorCategory.SECURITY,
+                details={"path": canonical, "allowed_roots": list(self.allowed_roots)},
+            )
+        if not os.path.isfile(canonical):
+            raise WorkbenchError("ASSET_FILE_MISSING", "Physical asset file does not exist",
+                                 category=ErrorCategory.IO, details={"path": canonical})
+        return canonical
+
+    def register_asset(self, asset_id, name, category="", asset_type="PART",
+                       scope="LIBRARY", owner_project_id=None,
+                       lifecycle_status="QUARANTINED", provenance=None,
+                       license_ref=None, metadata=None, actor="asset-library"):
+        asset_id = _safe_id(asset_id, "asset_id")
+        name = _safe_id(name, "name")
+        asset_type = _safe_id(asset_type, "asset_type").upper()
+        scope = _safe_id(scope, "scope").upper()
+        if scope not in {"LIBRARY", "PROJECT"}:
+            raise WorkbenchError("ASSET_SCOPE_INVALID", "scope must be LIBRARY or PROJECT",
+                                 category=ErrorCategory.INPUT)
+        if scope == "PROJECT":
+            if not owner_project_id or not self.store.get_row("projects", "project_id", owner_project_id):
+                raise WorkbenchError("ASSET_OWNER_INVALID", "PROJECT assets require an existing owner project",
+                                     category=ErrorCategory.VALIDATION)
+        elif owner_project_id is not None:
+            raise WorkbenchError("ASSET_OWNER_INVALID", "LIBRARY assets cannot have a project owner",
+                                 category=ErrorCategory.VALIDATION)
+        if lifecycle_status not in ASSET_STATES:
+            raise WorkbenchError("ASSET_STATE_INVALID", "Unsupported asset lifecycle status",
+                                 category=ErrorCategory.INPUT)
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "INSERT INTO assets(asset_id,owner_project_id,scope,asset_type,name,category,"
+                "lifecycle_status,provenance_json,license_ref,metadata_json,current_revision_id,"
+                "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?, ?,NULL,?,?)",
+                (asset_id, owner_project_id, scope, asset_type, name, str(category or ""),
+                 lifecycle_status, json_dumps(dict(provenance or {})), license_ref,
+                 json_dumps(dict(metadata or {})), now, now),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_REGISTERED", owner_project_id or "ASSET-LIBRARY",
+                None, actor, {"asset_id": asset_id, "scope": scope,
+                              "lifecycle_status": lifecycle_status},
+            )
+        return self.store.get_row("assets", "asset_id", asset_id)
+
+    def create_asset_revision(self, asset_id, asset_revision_id, manifest,
+                              parent_asset_revision_id=None, actor="asset-library"):
+        asset = self.store.get_row("assets", "asset_id", asset_id)
+        if not asset:
+            raise WorkbenchError("ASSET_NOT_FOUND", "Unknown logical asset: " + str(asset_id),
+                                 category=ErrorCategory.INPUT)
+        if not isinstance(manifest, dict):
+            raise WorkbenchError("ASSET_MANIFEST_INVALID", "Asset manifest must be a JSON object",
+                                 category=ErrorCategory.INPUT)
+        if parent_asset_revision_id:
+            parent = self.store.get_row("asset_revisions", "asset_revision_id",
+                                        parent_asset_revision_id)
+            if not parent:
+                raise WorkbenchError("ASSET_PARENT_REVISION_NOT_FOUND",
+                                     "Parent asset revision does not exist",
+                                     category=ErrorCategory.INPUT)
+        current = self.store.connection.execute(
+            "SELECT COALESCE(MAX(revision_number),0) AS n FROM asset_revisions WHERE asset_id=?",
+            (asset_id,),
+        ).fetchone()
+        number = int(current["n"]) + 1
+        fingerprint = stable_fingerprint(manifest)
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "UPDATE asset_revisions SET status='SUPERSEDED' WHERE asset_id=? AND status='ACTIVE'",
+                (asset_id,),
+            )
+            self.store.connection.execute(
+                "INSERT INTO asset_revisions(asset_revision_id,asset_id,revision_number,"
+                "parent_asset_revision_id,manifest_json,content_fingerprint,status,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (asset_revision_id, asset_id, number, parent_asset_revision_id,
+                 json_dumps(manifest), fingerprint, "ACTIVE", now),
+            )
+            self.store.connection.execute(
+                "UPDATE assets SET current_revision_id=?,updated_at=? WHERE asset_id=?",
+                (asset_revision_id, now, asset_id),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_REVISION_CREATED",
+                asset["owner_project_id"] or "ASSET-LIBRARY", None, actor,
+                {"asset_id": asset_id, "asset_revision_id": asset_revision_id,
+                 "revision_number": number, "parent_asset_revision_id": parent_asset_revision_id,
+                 "content_fingerprint": fingerprint},
+            )
+        return self.store.get_row("asset_revisions", "asset_revision_id", asset_revision_id)
+
+    def register_physical_file(self, file_id, asset_revision_id, path,
+                               file_role="NATIVE", file_format=None, metadata=None,
+                               actor="asset-library"):
+        file_id = _safe_id(file_id, "file_id")
+        revision = self.store.get_row("asset_revisions", "asset_revision_id", asset_revision_id)
+        if not revision:
+            raise WorkbenchError("ASSET_REVISION_NOT_FOUND", "Unknown asset revision",
+                                 category=ErrorCategory.INPUT)
+        full_path = self._resolve_allowed_file(path)
+        ext = os.path.splitext(full_path)[1].lower()
+        fmt = (file_format or SUPPORTED_FORMATS.get(ext) or ext.lstrip(".").upper())
+        content_hash = _sha256_file(full_path)
+        size = os.path.getsize(full_path)
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "INSERT INTO physical_files(file_id,asset_revision_id,format,file_role,path,"
+                "content_hash,size_bytes,status,metadata_json,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (file_id, asset_revision_id, fmt, str(file_role).upper(), full_path,
+                 content_hash, size, "ACTIVE", json_dumps(dict(metadata or {})), now, now),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_PHYSICAL_FILE_REGISTERED",
+                self.store.get_row("assets", "asset_id", revision["asset_id"])["owner_project_id"]
+                or "ASSET-LIBRARY", None, actor,
+                {"asset_revision_id": asset_revision_id, "file_id": file_id,
+                 "format": fmt, "content_hash": content_hash},
+            )
+        return self.store.get_row("physical_files", "file_id", file_id)
+
+    def record_fingerprint(self, fingerprint_id, asset_revision_id, fingerprint_type,
+                           descriptor, units="mm", coordinate_system="CS-WORLD",
+                           source="UNVERIFIED_IMPORT", confidence=0.5,
+                           actor="asset-library"):
+        if fingerprint_type not in FINGERPRINT_TYPES:
+            raise WorkbenchError("ASSET_FINGERPRINT_TYPE_INVALID",
+                                 "fingerprint_type must be GEOMETRY or INTERFACE",
+                                 category=ErrorCategory.INPUT)
+        if not isinstance(descriptor, dict):
+            raise WorkbenchError("ASSET_FINGERPRINT_INVALID", "Fingerprint descriptor must be an object",
+                                 category=ErrorCategory.INPUT)
+        if not isinstance(confidence, (int, float)) or confidence < 0 or confidence > 1:
+            raise WorkbenchError("ASSET_FINGERPRINT_CONFIDENCE_INVALID",
+                                 "confidence must be between 0 and 1",
+                                 category=ErrorCategory.INPUT)
+        if fingerprint_type == "GEOMETRY":
+            bbox = descriptor.get("bbox_mm")
+            if not isinstance(bbox, list) or len(bbox) != 3:
+                raise WorkbenchError("ASSET_GEOMETRY_DESCRIPTOR_INVALID",
+                                     "Geometry descriptor requires bbox_mm with three dimensions",
+                                     category=ErrorCategory.INPUT)
+            for key in ("volume_mm3", "surface_area_mm2", "solid_count", "face_count"):
+                if key not in descriptor:
+                    raise WorkbenchError("ASSET_GEOMETRY_DESCRIPTOR_INVALID",
+                                         "Geometry descriptor missing " + key,
+                                         category=ErrorCategory.INPUT)
+        else:
+            interfaces = descriptor.get("interfaces")
+            if not isinstance(interfaces, list):
+                raise WorkbenchError("ASSET_INTERFACE_DESCRIPTOR_INVALID",
+                                     "Interface descriptor requires an interfaces array",
+                                     category=ErrorCategory.INPUT)
+        revision = self.store.get_row("asset_revisions", "asset_revision_id", asset_revision_id)
+        if not revision:
+            raise WorkbenchError("ASSET_REVISION_NOT_FOUND", "Unknown asset revision",
+                                 category=ErrorCategory.INPUT)
+        fingerprint_value = stable_fingerprint({
+            "fingerprint_type": fingerprint_type,
+            "algorithm": "descriptor-v1",
+            "units": units,
+            "coordinate_system": coordinate_system,
+            "descriptor": descriptor,
+        })
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "INSERT INTO asset_fingerprints(fingerprint_id,asset_revision_id,fingerprint_type,"
+                "algorithm,fingerprint_value,descriptor_json,units,coordinate_system,source,"
+                "confidence,status,verification_ref,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?)",
+                (fingerprint_id, asset_revision_id, fingerprint_type, "descriptor-v1",
+                 fingerprint_value, json_dumps(descriptor), units, coordinate_system,
+                 str(source), float(confidence), "UNVERIFIED", now),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_FINGERPRINT_RECORDED",
+                self.store.get_row("assets", "asset_id", revision["asset_id"])["owner_project_id"]
+                or "ASSET-LIBRARY", None, actor,
+                {"fingerprint_id": fingerprint_id, "asset_revision_id": asset_revision_id,
+                 "fingerprint_type": fingerprint_type, "fingerprint_value": fingerprint_value},
+            )
+        return self.store.get_row("asset_fingerprints", "fingerprint_id", fingerprint_id)
+
+    def verify_fingerprint(self, fingerprint_id, evidence_id, actor="asset-verifier"):
+        fingerprint = self.store.get_row("asset_fingerprints", "fingerprint_id", fingerprint_id)
+        evidence = self.store.get_row("evidence", "evidence_id", evidence_id)
+        if not fingerprint or not evidence:
+            raise WorkbenchError("ASSET_FINGERPRINT_EVIDENCE_MISSING",
+                                 "Fingerprint or evidence record does not exist",
+                                 category=ErrorCategory.INPUT)
+        import json as _json
+        result = _json.loads(evidence["result_json"])
+        if (evidence["status"] != "PASS"
+                or evidence["check_id"] != "asset-fingerprint:" + fingerprint_id
+                or result.get("fingerprint_id") != fingerprint_id
+                or not self.evidence.is_eligible(evidence_id, evidence["project_id"],
+                                                 evidence["revision_id"])):
+            raise WorkbenchError("ASSET_FINGERPRINT_EVIDENCE_INVALID",
+                                 "A current PASS evidence record explicitly bound to this fingerprint is required",
+                                 category=ErrorCategory.VALIDATION)
+        with self.store.transaction():
+            self.store.connection.execute(
+                "UPDATE asset_fingerprints SET status='VERIFIED',verification_ref=? "
+                "WHERE fingerprint_id=? AND status='UNVERIFIED'",
+                (evidence_id, fingerprint_id),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_FINGERPRINT_VERIFIED",
+                evidence["project_id"], evidence["revision_id"], actor,
+                {"fingerprint_id": fingerprint_id, "evidence_id": evidence_id},
+            )
+        return self.store.get_row("asset_fingerprints", "fingerprint_id", fingerprint_id)
+
+    def add_dependency(self, upstream_revision_id, downstream_revision_id,
+                       relation="contains", actor="asset-library"):
+        if upstream_revision_id == downstream_revision_id:
+            raise WorkbenchError("ASSET_DEPENDENCY_CYCLE", "An asset revision cannot depend on itself",
+                                 category=ErrorCategory.VALIDATION)
+        upstream = self.store.get_row("asset_revisions", "asset_revision_id", upstream_revision_id)
+        downstream = self.store.get_row("asset_revisions", "asset_revision_id", downstream_revision_id)
+        if not upstream or not downstream:
+            raise WorkbenchError("ASSET_DEPENDENCY_NOT_FOUND",
+                                 "Both asset revisions must exist",
+                                 category=ErrorCategory.INPUT)
+        cycle = self.store.connection.execute(
+            "WITH RECURSIVE reach(node) AS ("
+            " SELECT downstream_revision_id FROM asset_dependencies WHERE upstream_revision_id=?"
+            " UNION SELECT e.downstream_revision_id FROM asset_dependencies e JOIN reach r"
+            " ON e.upstream_revision_id=r.node)"
+            " SELECT 1 FROM reach WHERE node=? LIMIT 1",
+            (downstream_revision_id, upstream_revision_id),
+        ).fetchone()
+        if cycle:
+            raise WorkbenchError("ASSET_DEPENDENCY_CYCLE", "Dependency edge would create a cycle",
+                                 category=ErrorCategory.VALIDATION)
+        with self.store.transaction():
+            self.store.connection.execute(
+                "INSERT INTO asset_dependencies(upstream_revision_id,downstream_revision_id,relation,created_at) "
+                "VALUES(?,?,?,?)",
+                (upstream_revision_id, downstream_revision_id, str(relation), utc_now()),
+            )
+            owner = self.store.get_row("assets", "asset_id", downstream["asset_id"])["owner_project_id"]
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_DEPENDENCY_ADDED",
+                owner or "ASSET-LIBRARY", None, actor,
+                {"upstream_revision_id": upstream_revision_id,
+                 "downstream_revision_id": downstream_revision_id, "relation": relation},
+            )
+
+    def _dependency_closure(self, root_revision_id):
+        rows = self.store.connection.execute(
+            "WITH RECURSIVE closure(node) AS ("
+            " SELECT ? UNION SELECT e.upstream_revision_id FROM asset_dependencies e "
+            " JOIN closure c ON e.downstream_revision_id=c.node)"
+            " SELECT node FROM closure ORDER BY node",
+            (root_revision_id,),
+        ).fetchall()
+        return [row["node"] for row in rows]
+
+    def _source_hashes(self, revision_ids):
+        result = {}
+        for revision_id in revision_ids:
+            rows = self.store.connection.execute(
+                "SELECT file_id,content_hash,status FROM physical_files WHERE asset_revision_id=?",
+                (revision_id,),
+            ).fetchall()
+            result[revision_id] = [dict(row) for row in rows]
+        return result
+
+    def plan_derivation(self, derivation_id, parent_asset_revision_id, child_asset_id,
+                        child_asset_revision_id, child_name, operation_plan,
+                        category="", actor="asset-derivation"):
+        parent_revision = self.store.get_row("asset_revisions", "asset_revision_id",
+                                             parent_asset_revision_id)
+        if not parent_revision:
+            raise WorkbenchError("ASSET_PARENT_REVISION_NOT_FOUND", "Unknown parent asset revision",
+                                 category=ErrorCategory.INPUT)
+        parent_asset = self.store.get_row("assets", "asset_id", parent_revision["asset_id"])
+        if parent_asset["lifecycle_status"] in {"QUARANTINED", "RESTRICTED", "DEPRECATED"}:
+            raise WorkbenchError("ASSET_PARENT_NOT_DERIVABLE",
+                                 "Quarantined, restricted or deprecated assets cannot be derived",
+                                 category=ErrorCategory.VALIDATION,
+                                 details={"lifecycle_status": parent_asset["lifecycle_status"]})
+        if not isinstance(operation_plan, dict) or not operation_plan:
+            raise WorkbenchError("ASSET_DERIVATION_PLAN_INVALID",
+                                 "A non-empty operation plan is required",
+                                 category=ErrorCategory.INPUT)
+        parent_files = self.store.connection.execute(
+            "SELECT 1 FROM physical_files WHERE asset_revision_id=? AND status='ACTIVE' LIMIT 1",
+            (parent_asset_revision_id,),
+        ).fetchone()
+        if not parent_files:
+            raise WorkbenchError("ASSET_PARENT_FILES_MISSING",
+                                 "Parent revision must have at least one active physical file",
+                                 category=ErrorCategory.VALIDATION)
+        closure = self._dependency_closure(parent_asset_revision_id)
+        source_hashes = self._source_hashes(closure)
+        self.register_asset(
+            child_asset_id, child_name, category=category,
+            asset_type=parent_asset["asset_type"], scope=parent_asset["scope"],
+            owner_project_id=parent_asset["owner_project_id"],
+            lifecycle_status="UNVERIFIED",
+            provenance={"derived_from_asset_id": parent_asset["asset_id"],
+                        "derived_from_revision_id": parent_asset_revision_id},
+            license_ref=parent_asset["license_ref"],
+            metadata={"derivation_id": derivation_id},
+            actor=actor,
+        )
+        child_revision = self.create_asset_revision(
+            child_asset_id, child_asset_revision_id,
+            {"derived_from": parent_asset_revision_id, "operation_plan": operation_plan},
+            parent_asset_revision_id=parent_asset_revision_id, actor=actor,
+        )
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "INSERT INTO derivations(derivation_id,parent_asset_revision_id,child_asset_revision_id,"
+                "operation_plan_json,dependency_closure_json,source_hashes_json,reference_map_json,"
+                "rebind_evidence_ref,validation_refs_json,status,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?)",
+                (derivation_id, parent_asset_revision_id, child_asset_revision_id,
+                 json_dumps(operation_plan), json_dumps(closure), json_dumps(source_hashes),
+                 "{}", "[]", "PLANNED", now, now),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_DERIVATION_PLANNED",
+                parent_asset["owner_project_id"] or "ASSET-LIBRARY", None, actor,
+                {"derivation_id": derivation_id, "parent_asset_revision_id": parent_asset_revision_id,
+                 "child_asset_revision_id": child_revision["asset_revision_id"],
+                 "dependency_closure": closure},
+            )
+        return self.store.get_row("derivations", "derivation_id", derivation_id)
+
+    def record_derivation_mapping(self, derivation_id, reference_map, rebind_evidence_id,
+                                  actor="asset-derivation"):
+        derivation = self.store.get_row("derivations", "derivation_id", derivation_id)
+        if not derivation or derivation["status"] != "PLANNED":
+            raise WorkbenchError("ASSET_DERIVATION_NOT_PLANNED",
+                                 "Derivation must exist in PLANNED state",
+                                 category=ErrorCategory.VALIDATION)
+        if not isinstance(reference_map, dict):
+            raise WorkbenchError("ASSET_REFERENCE_MAP_INVALID", "reference_map must be an object",
+                                 category=ErrorCategory.INPUT)
+        closure = json.loads(derivation["dependency_closure_json"])
+        if set(reference_map) != set(closure):
+            raise WorkbenchError("ASSET_DEPENDENCY_CLOSURE_INCOMPLETE",
+                                 "Reference map must cover the complete dependency closure",
+                                 category=ErrorCategory.VALIDATION,
+                                 details={"missing": sorted(set(closure) - set(reference_map)),
+                                          "unexpected": sorted(set(reference_map) - set(closure))})
+        if reference_map.get(derivation["parent_asset_revision_id"]) != derivation["child_asset_revision_id"]:
+            raise WorkbenchError("ASSET_ROOT_REFERENCE_INVALID",
+                                 "Parent root must map to the new child asset revision",
+                                 category=ErrorCategory.VALIDATION)
+        for old_revision, new_revision in reference_map.items():
+            if old_revision == new_revision:
+                raise WorkbenchError("ASSET_COPY_ON_WRITE_VIOLATION",
+                                     "Derived dependency cannot point back to its source revision",
+                                     category=ErrorCategory.VALIDATION)
+            if not self.store.get_row("asset_revisions", "asset_revision_id", new_revision):
+                raise WorkbenchError("ASSET_REFERENCE_TARGET_MISSING",
+                                     "Mapped target asset revision does not exist: " + str(new_revision),
+                                     category=ErrorCategory.INPUT)
+        evidence = self.store.get_row("evidence", "evidence_id", rebind_evidence_id)
+        if (not evidence or evidence["status"] != "PASS"
+                or evidence["check_id"] != "asset-reference-rebind"
+                or not self.evidence.is_eligible(rebind_evidence_id, evidence["project_id"],
+                                                 evidence["revision_id"])):
+            raise WorkbenchError("ASSET_REBIND_EVIDENCE_INVALID",
+                                 "Current PASS asset-reference-rebind evidence is required",
+                                 category=ErrorCategory.VALIDATION)
+        now = utc_now()
+        with self.store.transaction():
+            # Recreate the complete dependency graph using child-side revisions.
+            old_edges = self.store.connection.execute(
+                "SELECT upstream_revision_id,downstream_revision_id,relation FROM asset_dependencies"
+            ).fetchall()
+            closure_set = set(closure)
+            for edge in old_edges:
+                if edge["upstream_revision_id"] in closure_set and edge["downstream_revision_id"] in closure_set:
+                    self.store.connection.execute(
+                        "INSERT OR IGNORE INTO asset_dependencies(upstream_revision_id,"
+                        "downstream_revision_id,relation,created_at) VALUES(?,?,?,?)",
+                        (reference_map[edge["upstream_revision_id"]],
+                         reference_map[edge["downstream_revision_id"]],
+                         edge["relation"], now),
+                    )
+            self.store.connection.execute(
+                "UPDATE derivations SET reference_map_json=?,rebind_evidence_ref=?,"
+                "status='MAPPED_PENDING_VALIDATION',updated_at=? WHERE derivation_id=?",
+                (json_dumps(reference_map), rebind_evidence_id, now, derivation_id),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_DERIVATION_REFERENCES_MAPPED",
+                evidence["project_id"], evidence["revision_id"], actor,
+                {"derivation_id": derivation_id, "rebind_evidence_id": rebind_evidence_id,
+                 "mapped_revision_count": len(reference_map)},
+            )
+        return self.store.get_row("derivations", "derivation_id", derivation_id)
+
+    def complete_derivation(self, derivation_id, validation_evidence_ids,
+                            actor="asset-derivation"):
+        derivation = self.store.get_row("derivations", "derivation_id", derivation_id)
+        if not derivation or derivation["status"] != "MAPPED_PENDING_VALIDATION":
+            raise WorkbenchError("ASSET_DERIVATION_NOT_READY",
+                                 "Derivation requires a complete reference map and rebind evidence",
+                                 category=ErrorCategory.VALIDATION)
+        if not isinstance(validation_evidence_ids, list) or not validation_evidence_ids:
+            raise WorkbenchError("ASSET_DERIVATION_VALIDATION_MISSING",
+                                 "At least one independent validation evidence record is required",
+                                 category=ErrorCategory.VALIDATION)
+        rebind = self.store.get_row("evidence", "evidence_id", derivation["rebind_evidence_ref"])
+        if not rebind or not self.evidence.is_eligible(
+            rebind["evidence_id"], rebind["project_id"], rebind["revision_id"]
+        ):
+            raise WorkbenchError("ASSET_REBIND_EVIDENCE_STALE",
+                                 "Reference-rebind evidence is no longer current",
+                                 category=ErrorCategory.VALIDATION)
+        for evidence_id in validation_evidence_ids:
+            item = self.store.get_row("evidence", "evidence_id", evidence_id)
+            if (not item or item["status"] != "PASS"
+                    or not self.evidence.is_eligible(evidence_id, item["project_id"], item["revision_id"])):
+                raise WorkbenchError("ASSET_DERIVATION_VALIDATION_INVALID",
+                                     "Every derivation validation must be current PASS evidence",
+                                     category=ErrorCategory.VALIDATION,
+                                     details={"evidence_id": evidence_id})
+        child_revision = self.store.get_row(
+            "asset_revisions", "asset_revision_id", derivation["child_asset_revision_id"]
+        )
+        file_row = self.store.connection.execute(
+            "SELECT 1 FROM physical_files WHERE asset_revision_id=? AND status='ACTIVE' LIMIT 1",
+            (derivation["child_asset_revision_id"],),
+        ).fetchone()
+        if not file_row:
+            raise WorkbenchError("ASSET_DERIVATION_OUTPUT_MISSING",
+                                 "Child revision must have an active physical file",
+                                 category=ErrorCategory.VALIDATION)
+        child_asset = self.store.get_row("assets", "asset_id", child_revision["asset_id"])
+        parent_revision = self.store.get_row(
+            "asset_revisions", "asset_revision_id", derivation["parent_asset_revision_id"]
+        )
+        parent_asset = self.store.get_row("assets", "asset_id", parent_revision["asset_id"])
+        new_state = "VERIFIED" if (
+            parent_asset["lifecycle_status"] == "VERIFIED" and parent_asset["license_ref"]
+        ) else "UNVERIFIED"
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "UPDATE derivations SET validation_refs_json=?,status='COMPLETE',updated_at=? "
+                "WHERE derivation_id=?",
+                (json_dumps(validation_evidence_ids), now, derivation_id),
+            )
+            self.store.connection.execute(
+                "UPDATE assets SET lifecycle_status=?,updated_at=? WHERE asset_id=?",
+                (new_state, now, child_asset["asset_id"]),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_DERIVATION_COMPLETED",
+                child_asset["owner_project_id"] or "ASSET-LIBRARY", None, actor,
+                {"derivation_id": derivation_id, "child_asset_id": child_asset["asset_id"],
+                 "lifecycle_status": new_state, "validation_evidence_ids": validation_evidence_ids},
+            )
+        return self.store.get_row("derivations", "derivation_id", derivation_id)
+
+    def add_usage(self, project_id, revision_id, asset_revision_id, usage_role="COMPONENT"):
+        project = self.store.get_row("projects", "project_id", project_id)
+        revision = self.store.get_row("revisions", "revision_id", revision_id)
+        asset_revision = self.store.get_row("asset_revisions", "asset_revision_id", asset_revision_id)
+        if not project or not revision or revision["project_id"] != project_id or not asset_revision:
+            raise WorkbenchError("ASSET_USAGE_REFERENCE_INVALID",
+                                 "Project, project revision and asset revision must exist and match",
+                                 category=ErrorCategory.VALIDATION)
+        asset = self.store.get_row("assets", "asset_id", asset_revision["asset_id"])
+        if asset["lifecycle_status"] in {"QUARANTINED", "RESTRICTED", "DEPRECATED"}:
+            raise WorkbenchError("ASSET_NOT_USABLE",
+                                 "Asset lifecycle status prevents project use",
+                                 category=ErrorCategory.VALIDATION,
+                                 details={"lifecycle_status": asset["lifecycle_status"]})
+        with self.store.transaction():
+            self.store.connection.execute(
+                "INSERT INTO asset_usage(project_id,revision_id,asset_revision_id,usage_role,created_at) "
+                "VALUES(?,?,?,?,?)",
+                (project_id, revision_id, asset_revision_id, usage_role, utc_now()),
+            )
+
+    def search_assets(self, query="", formats=None, lifecycle_statuses=None,
+                      include_unverified=False, limit=50):
+        if lifecycle_statuses is None:
+            lifecycle_statuses = ["VERIFIED"]
+            if include_unverified:
+                lifecycle_statuses.append("UNVERIFIED")
+        statuses = list(lifecycle_statuses)
+        if not statuses or any(state not in ASSET_STATES for state in statuses):
+            raise WorkbenchError("ASSET_SEARCH_STATUS_INVALID",
+                                 "Search requires one or more valid lifecycle statuses",
+                                 category=ErrorCategory.INPUT)
+        sql = (
+            "SELECT a.*,r.asset_revision_id,r.revision_number,r.content_fingerprint,"
+            "r.status AS revision_status FROM assets a "
+            "LEFT JOIN asset_revisions r ON r.asset_revision_id=a.current_revision_id "
+            "WHERE a.lifecycle_status IN (" + ",".join(["?"] * len(statuses)) + ")"
+        )
+        args = list(statuses)
+        rows = self.store.connection.execute(sql, args).fetchall()
+        q = _normal(query)
+        allowed_formats = set(str(x).upper().lstrip(".") for x in formats) if formats else None
+        results = []
+        for row in rows:
+            data = dict(row)
+            name_score = 1.0 if q and q in _normal(data["name"]) else 0.0
+            category_score = 0.85 if q and q in _normal(data["category"]) else 0.0
+            if q and not (name_score or category_score):
+                continue
+            files = []
+            if data["asset_revision_id"]:
+                file_rows = self.store.connection.execute(
+                    "SELECT * FROM physical_files WHERE asset_revision_id=? ORDER BY format,file_id",
+                    (data["asset_revision_id"],),
+                ).fetchall()
+                files = [dict(x) for x in file_rows
+                         if allowed_formats is None or x["format"].upper() in allowed_formats]
+                if allowed_formats and not files:
+                    continue
+            data["physical_files"] = files
+            data["score"] = max(name_score, category_score)
+            data["manifest"] = json.loads(
+                self.store.get_row("asset_revisions", "asset_revision_id",
+                                   data["asset_revision_id"])["manifest_json"]
+            ) if data["asset_revision_id"] else {}
+            results.append(data)
+        results.sort(key=lambda x: (-x["score"], _normal(x["category"]), _normal(x["name"])))
+        return results[:max(1, int(limit))]
+
+    def find_exact_duplicates(self):
+        rows = self.store.connection.execute(
+            "SELECT content_hash,COUNT(*) AS n FROM physical_files "
+            "WHERE content_hash IS NOT NULL AND status='ACTIVE' "
+            "GROUP BY content_hash HAVING COUNT(*) > 1 ORDER BY n DESC,content_hash"
+        ).fetchall()
+        groups = []
+        for row in rows:
+            files = self.store.connection.execute(
+                "SELECT file_id,asset_revision_id,format,path FROM physical_files "
+                "WHERE content_hash=? AND status='ACTIVE' ORDER BY file_id",
+                (row["content_hash"],),
+            ).fetchall()
+            groups.append({"content_hash": row["content_hash"], "count": row["n"],
+                           "files": [dict(x) for x in files],
+                           "merge_recommended": False})
+        return groups
+
+    def refresh_physical_file(self, file_id, actor="asset-library"):
+        file_row = self.store.get_row("physical_files", "file_id", file_id)
+        if not file_row:
+            raise WorkbenchError("ASSET_PHYSICAL_FILE_NOT_FOUND", "Unknown physical file",
+                                 category=ErrorCategory.INPUT)
+        path = self._resolve_allowed_file(file_row["path"])
+        new_hash = _sha256_file(path)
+        if new_hash == file_row["content_hash"]:
+            return {"changed": False, "stale_revision_ids": []}
+        source_revision = file_row["asset_revision_id"]
+        rows = self.store.connection.execute(
+            "WITH RECURSIVE reach(node) AS ("
+            " SELECT ? UNION SELECT e.downstream_revision_id FROM asset_dependencies e "
+            " JOIN reach r ON e.upstream_revision_id=r.node)"
+            " SELECT node FROM reach",
+            (source_revision,),
+        ).fetchall()
+        impacted = [row["node"] for row in rows]
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "UPDATE physical_files SET status='STALE',updated_at=? WHERE file_id=?",
+                (now, file_id),
+            )
+            for revision_id in impacted:
+                self.store.connection.execute(
+                    "UPDATE asset_revisions SET status='STALE' WHERE asset_revision_id=?",
+                    (revision_id,),
+                )
+                self.store.connection.execute(
+                    "UPDATE physical_files SET status='STALE',updated_at=? WHERE asset_revision_id=?",
+                    (now, revision_id),
+                )
+                self.store.connection.execute(
+                    "UPDATE asset_fingerprints SET status='STALE' WHERE asset_revision_id=?",
+                    (revision_id,),
+                )
+            self.store.connection.execute(
+                "UPDATE derivations SET status='STALE',updated_at=? "
+                "WHERE parent_asset_revision_id IN (" + ",".join(["?"] * len(impacted)) + ") "
+                "OR child_asset_revision_id IN (" + ",".join(["?"] * len(impacted)) + ")",
+                tuple([now] + impacted + impacted),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_PHYSICAL_FILE_CHANGED",
+                "ASSET-LIBRARY", None, actor,
+                {"file_id": file_id, "asset_revision_id": source_revision,
+                 "old_hash": file_row["content_hash"], "observed_hash": new_hash,
+                 "stale_asset_revision_ids": impacted},
+            )
+        return {"changed": True, "observed_hash": new_hash,
+                "stale_revision_ids": impacted}
+
+    def import_legacy_index(self, index_path, source_root, actor="legacy-index-migration"):
+        """Import legacy file-level index as quarantined logical asset candidates.
+
+        Grouping heuristic is deliberately conservative: normalized category + parent
+        directory + stem. No licence or engineering verification is inferred.
+        """
+        root = self.add_allowed_root(source_root)
+        with open(index_path, "r", encoding="utf-8") as handle:
+            index = json.load(handle)
+        items = index.get("items", [])
+        if not isinstance(items, list):
+            raise WorkbenchError("ASSET_LEGACY_INDEX_INVALID", "Legacy index items must be an array",
+                                 category=ErrorCategory.VALIDATION)
+        groups = {}
+        skipped = []
+        for item in items:
+            if not isinstance(item, dict) or not item.get("rel_path"):
+                skipped.append({"item": item, "reason": "invalid_entry"})
+                continue
+            rel = str(item["rel_path"]).replace("\\", "/")
+            if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel) or ".." in rel.split("/"):
+                skipped.append({"rel_path": rel, "reason": "unsafe_relative_path"})
+                continue
+            directory, filename = os.path.split(rel)
+            stem, ext = os.path.splitext(filename)
+            category = str(item.get("category") or "")
+            key = ( _normal(category), _normal(directory), _normal(stem) )
+            groups.setdefault(key, {"name": str(item.get("name") or stem),
+                                    "category": category, "items": []})["items"].append(
+                {"rel_path": rel, "ext": ext.lower(), "name": str(item.get("name") or stem)}
+            )
+        imported_assets = 0
+        imported_files = 0
+        existing_assets = 0
+        for key, group in groups.items():
+            stable_key = "|".join(key)
+            asset_id = "LEGACY-" + uuid.uuid5(uuid.NAMESPACE_URL, stable_key).hex[:16].upper()
+            revision_id = asset_id + "-R001"
+            if self.store.get_row("assets", "asset_id", asset_id):
+                existing_assets += 1
+                continue
+            self.register_asset(
+                asset_id, group["name"], category=group["category"], asset_type="UNKNOWN",
+                scope="LIBRARY", lifecycle_status="QUARANTINED",
+                provenance={"source": "partlib/index.json", "migration": "legacy-file-index",
+                            "legacy_group_key": stable_key},
+                license_ref=None,
+                metadata={"legacy_item_count": len(group["items"]),
+                          "legacy_formats": sorted(set(x["ext"].lstrip(".").upper()
+                                                        for x in group["items"]))},
+                actor=actor,
+            )
+            self.create_asset_revision(
+                asset_id, revision_id,
+                {"manifest_schema": "swwb.asset.v1", "migration_status": "UNVERIFIED",
+                 "legacy_items": group["items"]},
+                actor=actor,
+            )
+            imported_assets += 1
+            for item in group["items"]:
+                candidate = os.path.realpath(os.path.join(root, *item["rel_path"].split("/")))
+                try:
+                    if os.path.commonpath([root, candidate]) != root:
+                        skipped.append({"rel_path": item["rel_path"], "reason": "path_escape"})
+                        continue
+                except ValueError:
+                    skipped.append({"rel_path": item["rel_path"], "reason": "path_escape"})
+                    continue
+                exists = os.path.isfile(candidate)
+                file_id = "LEGACY-FILE-" + uuid.uuid5(
+                    uuid.NAMESPACE_URL, stable_key + "|" + item["rel_path"]
+                ).hex[:16].upper()
+                if self.store.get_row("physical_files", "file_id", file_id):
+                    continue
+                now = utc_now()
+                fmt = SUPPORTED_FORMATS.get(item["ext"], item["ext"].lstrip(".").upper())
+                content_hash = _sha256_file(candidate) if exists else None
+                size = os.path.getsize(candidate) if exists else None
+                with self.store.transaction():
+                    self.store.connection.execute(
+                        "INSERT INTO physical_files(file_id,asset_revision_id,format,file_role,path,"
+                        "content_hash,size_bytes,status,metadata_json,created_at,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        (file_id, revision_id, fmt,
+                         "NATIVE" if fmt in {"SLDPRT", "SLDASM"} else "NEUTRAL",
+                         candidate, content_hash, size,
+                         "QUARANTINED" if exists else "MISSING",
+                         json_dumps({"legacy_rel_path": item["rel_path"]}), now, now),
+                    )
+                imported_files += 1
+        return {"imported_assets": imported_assets, "imported_files": imported_files,
+                "existing_assets": existing_assets, "skipped": skipped,
+                "legacy_item_count": len(items), "group_count": len(groups)}
