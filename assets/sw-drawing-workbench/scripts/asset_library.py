@@ -17,6 +17,18 @@ from datetime import datetime
 from swwb_core import AssetLibrary, WorkbenchStore
 
 
+def default_database_path():
+    """Per-user state location; never place the index inside the source model library."""
+    override = os.environ.get("DSH_SW_WORKBENCH_HOME")
+    if override:
+        base = os.path.abspath(os.path.expanduser(override))
+    else:
+        base = (os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+                or os.path.join(os.path.expanduser("~"), ".sw-workbench"))
+        base = os.path.abspath(os.path.expanduser(base))
+    return os.path.join(base, "SWWorkbench", "state", "workbench.sqlite3")
+
+
 def _backup_database(db_path):
     if not os.path.isfile(db_path):
         return None
