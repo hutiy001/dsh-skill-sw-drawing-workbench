@@ -1,6 +1,7 @@
 """Phase B integration tests: project/revision/artifact/evidence/STALE graph."""
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -170,6 +171,54 @@ class PhaseBTests(unittest.TestCase):
         self.assertFalse(self.evidence.is_eligible(
             "EVD-OLD", "PRJ-001", new_revision["revision_id"]
         ))
+
+    def test_artifact_path_must_be_inside_project_workspace(self):
+        outside = os.path.join(os.path.dirname(self.root), "outside-artifact.txt")
+        with open(outside, "w", encoding="utf-8") as handle:
+            handle.write("outside")
+        try:
+            with self.assertRaises(WorkbenchError):
+                self.artifacts.register(
+                    "ART-OUTSIDE", "PRJ-001", self.revision["revision_id"],
+                    "CAD_NATIVE", outside, "unit-test",
+                )
+            self.assertIsNone(self.store.get_row("artifacts", "artifact_id", "ART-OUTSIDE"))
+        finally:
+            if os.path.exists(outside):
+                os.remove(outside)
+
+    def test_additive_migration_adds_evidence_input_fingerprints(self):
+        legacy_db = os.path.join(self.root, "legacy.sqlite3")
+        conn = sqlite3.connect(legacy_db)
+        conn.execute("""
+            CREATE TABLE evidence (
+                evidence_id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                revision_id TEXT NOT NULL,
+                check_id TEXT NOT NULL,
+                subject_artifact_id TEXT,
+                subject_artifact_hash TEXT NOT NULL,
+                baseline_fingerprint TEXT NOT NULL,
+                status TEXT NOT NULL,
+                producer TEXT NOT NULL,
+                method TEXT NOT NULL,
+                tool_version TEXT NOT NULL,
+                result_json TEXT NOT NULL,
+                input_refs_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                stale_reason TEXT
+            )
+        """)
+        conn.commit()
+        conn.close()
+        migrated = WorkbenchStore(legacy_db)
+        try:
+            columns = {row["name"] for row in migrated.connection.execute(
+                "PRAGMA table_info(evidence)"
+            ).fetchall()}
+            self.assertIn("input_fingerprints_json", columns)
+        finally:
+            migrated.close()
 
     def test_invalid_evidence_reference_does_not_create_partial_row(self):
         with self.assertRaises(WorkbenchError):
