@@ -139,10 +139,12 @@ class WorkbenchModule(ABC):
         raise NotImplementedError
 
     def validate_output(self, context, output):
-        if output is None:
+        if not isinstance(output, dict):
             raise WorkbenchError(
-                "OUTPUT_INVALID", "Module returned no output",
+                "OUTPUT_INVALID",
+                "Module output must be a mapping",
                 category=ErrorCategory.VALIDATION,
+                details={"actual_type": type(output).__name__},
             )
         return output
 
