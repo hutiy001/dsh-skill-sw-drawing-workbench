@@ -84,6 +84,10 @@ def main(argv=None):
     root_enable = sub.add_parser("root-enable", help="Re-enable a previously registered root")
     root_enable.add_argument("--root-id", required=True)
 
+    root_move = sub.add_parser("root-move", help="Update a root path after the user moves the library folder")
+    root_move.add_argument("--root-id", required=True)
+    root_move.add_argument("--path", required=True)
+
     preview = sub.add_parser("scan-preview", help="Preview a registered root without indexing files")
     preview.add_argument("--root-id", required=True)
 
@@ -137,6 +141,9 @@ def main(argv=None):
             return 0
         if args.command == "root-enable":
             _json_print(library.set_library_root_enabled(args.root_id, True))
+            return 0
+        if args.command == "root-move":
+            _json_print(library.update_library_root_path(args.root_id, args.path))
             return 0
         if args.command == "scan-preview":
             _json_print(library.preview_library_scan(args.root_id))
