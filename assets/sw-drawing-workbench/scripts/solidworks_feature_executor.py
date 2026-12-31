@@ -210,6 +210,27 @@ def execute_feature_graph(graph_path, output_path, part_template_path):
             "FEATURE_GRAPH_OPERATION_UNSUPPORTED",
             "G2 executor does not support: " + ", ".join(
                 node_id + "=" + operation for node_id, operation in unsupported))
+    sketch_consumers = dict((node["id"], 0) for node in validated["graph"]["nodes"]
+                            if node["operation"] == "sketch_profile")
+    for node_id in order:
+        node = nodes[node_id]
+        if node["operation"] == "sketch_profile" and not isinstance(node.get("geometry"), dict):
+            raise NativeFeatureExecutionError(
+                "FEATURE_GRAPH_PROFILE_GEOMETRY_REQUIRED",
+                "G2 execution requires explicit sketch_profile.geometry", node_id)
+        if node["operation"] in ("extrude", "cut_extrude"):
+            profile_deps = [dep for dep in node.get("depends_on", [])
+                            if nodes[dep]["operation"] == "sketch_profile"]
+            if len(profile_deps) != 1:
+                raise NativeFeatureExecutionError(
+                    "FEATURE_GRAPH_PROFILE_DEPENDENCY_REQUIRED",
+                    "Each native feature must depend on exactly one sketch_profile", node_id)
+            sketch_consumers[profile_deps[0]] += 1
+    orphan_sketches = sorted(key for key, count in sketch_consumers.items() if count != 1)
+    if orphan_sketches:
+        raise NativeFeatureExecutionError(
+            "FEATURE_GRAPH_SKETCH_CONSUMER_INVALID",
+            "Each sketch must be consumed exactly once: " + ", ".join(orphan_sketches))
     if not order:
         raise NativeFeatureExecutionError("FEATURE_GRAPH_EMPTY", "No executable feature nodes")
     for node_id in order:
