@@ -16,6 +16,7 @@ on:
       - develop/v2.1-phase-d3g2
       - develop/v2.1-phase-d3g3
       - develop/v2.1-phase-d3g4
+      - develop/v2.1-phase-d3g5
   pull_request:
     branches:
       - main
