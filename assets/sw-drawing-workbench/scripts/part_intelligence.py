@@ -8,7 +8,8 @@ import json
 import os
 import sys
 
-from swwb_core import AssetLibrary, PartReuseService, WorkbenchStore
+from swwb_core import AssetLibrary, GeometryFingerprintService, PartReuseService, WorkbenchStore
+from partforge_catalog import classify_part, load_catalog
 
 
 def default_database_path():
@@ -31,10 +32,41 @@ def main(argv=None):
     plan.add_argument("--category")
     plan.add_argument("--include-unverified", action="store_true")
     plan.add_argument("--limit", type=int, default=20)
+    index = sub.add_parser("index-geometry", help="Analyze already-indexed STEP/SLDPRT files")
+    index.add_argument("--format", choices=["STEP", "SLDPRT", "BOTH"], default="BOTH")
+    index.add_argument("--limit", type=int, default=100)
+    catalog = sub.add_parser("catalog", help="List supported PartForge archetypes without loading build123d")
+    classify = sub.add_parser("classify", help="Suggest PartForge archetypes for a part description")
+    classify.add_argument("--name", required=True)
+    classify.add_argument("--category", default="")
+    classify.add_argument("--features-json")
+    classify.add_argument("--limit", type=int, default=8)
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("a command is required")
+    if args.command == "catalog":
+        print(json.dumps(load_catalog(), ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
+    if args.command == "classify":
+        features = {}
+        if args.features_json:
+            with open(args.features_json, "r", encoding="utf-8") as handle:
+                features = json.load(handle)
+        result = classify_part(args.name, args.category, features, limit=args.limit)
+        print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
     try:
+        if args.command == "index-geometry":
+            store = WorkbenchStore(os.path.abspath(args.db))
+            try:
+                library = AssetLibrary(store)
+                service = GeometryFingerprintService(library)
+                formats = None if args.format == "BOTH" else [args.format]
+                result = service.index_pending(formats=formats, limit=args.limit)
+                print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                return 0 if result["skipped"] == 0 else 2
+            finally:
+                store.close()
         with open(args.target_json, "r", encoding="utf-8") as handle:
             target = json.load(handle)
         if not isinstance(target, dict) or not isinstance(target.get("geometry"), dict):
