@@ -449,6 +449,29 @@ class PhaseCTests(unittest.TestCase):
         enabled = self.library.set_library_root_enabled(root_a["root_id"], True)
         self.assertEqual(enabled["enabled"], 1)
 
+    def test_asset_library_cli_uses_per_user_database_by_default(self):
+        library_root = os.path.join(self.root, "default-db-library")
+        os.makedirs(library_root)
+        appdata = os.path.join(self.root, "local-app-data")
+        cli = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts",
+                                           "asset_library.py"))
+        env = os.environ.copy()
+        env["LOCALAPPDATA"] = appdata
+        env.pop("DSH_SW_WORKBENCH_HOME", None)
+        result = subprocess.run(
+            [sys.executable, cli, "root-add", "--path", library_root],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+            timeout=30, env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        root_data = json.loads(result.stdout)
+        self.assertEqual(root_data["path"], os.path.realpath(library_root))
+        database = os.path.join(appdata, "SWWorkbench", "state", "workbench.sqlite3")
+        self.assertTrue(os.path.isfile(database))
+        self.assertFalse(os.path.commonpath([os.path.realpath(library_root),
+                                             os.path.realpath(database)]) ==
+                         os.path.realpath(library_root))
+
     def test_asset_library_cli_migration_is_opt_in_and_backed_up(self):
         legacy_root = os.path.join(self.root, "cli-legacy")
         os.makedirs(legacy_root)
