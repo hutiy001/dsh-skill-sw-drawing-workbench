@@ -545,6 +545,15 @@ envelope:
 > `webshape_forge`→url+forge_type+spec；`partforge`→forge_type+spec；
 > `derived_geometry`→`derived_from`（由哪个已检索零件的尺寸推导；**真实硬件改用
 > 它时必须写 `fallback_reason`**——近似建模声明，不许偷偷方块化）。
+>
+> **V2.1 在线模型检索与下载纪律（T1）**：
+> - 优先顺序：制造商官方目录 → 授权经销商 → 供应商目录平台 → 聚合目录 → 社区模型。
+> - 每个候选必须保留 provider、产品页 URL、制造商、料号、CAD 格式、规格尺寸和检索词；没有直接 CAD 下载地址时只提供产品页/官方门户入口，不猜测下载 URL。
+> - 搜索结果默认是候选，不是许可结论。许可状态为 UNKNOWN / REVIEW_REQUIRED / ALLOWED_FOR_LOCAL_CAD / RESTRICTED；只有人工审查并留下证据引用，才允许进入下载步骤。
+> - 外部下载必须 HTTPS、限制大小、校验最终重定向主机、计算 SHA-256，并进入隔离目录；不自动解压、不自动打开 SolidWorks、不自动标记 VERIFIED。
+> - TraceParts API 需要授权 API Key 和下载者身份字段，必须由用户明确同意后才配置；3Dfindit 初期走官方门户/用户授权交接，不抓取未公开接口。
+> - 「免费可下载」不等于允许再分发、公开托管或任意商业复用；许可范围必须逐项记录。
+>
 > 缺声明 / 写 `design_brief` / `forge_type` 锻造不出来 / 证据空填 →
 > **121 号退出码直接拒绝**（真机事故 pc-case-atx-002：每件尺寸都检索过，
 > 主板/电源/散热器却全画成长方体——形状没出处，spec 闸全绿也照样是假零件）。
