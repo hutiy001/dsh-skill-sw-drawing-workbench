@@ -127,8 +127,8 @@ def _validate_feature_graph_payload(payload):
         raise ValueError("graph_path must be an existing JSON file")
     template_path = _path_in_roots(payload.get("part_template_path"), roots, True)
     if (not os.path.isfile(template_path)
-            or os.path.splitext(template_path)[1].lower() not in (".prtdot", ".sldprt")):
-        raise ValueError("part_template_path must be an existing .PRTDOT or .SLDPRT file")
+            or os.path.splitext(template_path)[1].lower() != ".prtdot"):
+        raise ValueError("part_template_path must be an existing .PRTDOT file")
     output_path = payload.get("output_path")
     if not isinstance(output_path, str) or not output_path.strip():
         raise ValueError("output_path is required")
