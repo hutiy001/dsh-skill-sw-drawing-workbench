@@ -167,7 +167,7 @@ class PartReuseService:
         return result
 
     def search_similar_parts(self, target_geometry, target_interfaces=None,
-                             category=None, include_unverified=True, limit=20):
+                             category=None, include_unverified=False, limit=20):
         if not isinstance(target_geometry, dict):
             raise WorkbenchError("PART_PROFILE_INVALID", "target_geometry must be an object",
                                  category=ErrorCategory.INPUT)
@@ -190,6 +190,11 @@ class PartReuseService:
         for asset in assets:
             if category and str(category).casefold() not in str(asset.get("category") or "").casefold():
                 continue
+            active_files = [item for item in asset.get("physical_files", [])
+                            if item.get("status") == "ACTIVE"]
+            if not active_files:
+                continue
+            asset["physical_files"] = active_files
             fingerprints = self._fingerprints(asset.get("asset_revision_id"))
             geometry_record = fingerprints.get("GEOMETRY")
             if not geometry_record:
@@ -259,7 +264,7 @@ class PartReuseService:
         return results[:max(1, int(limit))]
 
     def decide(self, target_name, target_geometry, target_interfaces=None,
-               category=None, include_unverified=True, limit=20):
+               category=None, include_unverified=False, limit=20):
         candidates = self.search_similar_parts(
             target_geometry, target_interfaces=target_interfaces, category=category,
             include_unverified=include_unverified, limit=limit,
@@ -343,6 +348,23 @@ class PartReuseService:
         })
         derivation = None
         if source_revision_id:
+            source_revision = self.store.get_row(
+                "asset_revisions", "asset_revision_id", source_revision_id
+            )
+            source_asset = (self.store.get_row("assets", "asset_id", source_revision["asset_id"])
+                            if source_revision else None)
+            if not source_revision or not source_asset:
+                raise WorkbenchError("GENERATED_PART_SOURCE_REVISION_NOT_FOUND",
+                                     "Source asset revision does not exist",
+                                     category=ErrorCategory.INPUT)
+            if (source_asset["lifecycle_status"] != "VERIFIED"
+                    or source_asset["current_revision_id"] != source_revision_id):
+                raise WorkbenchError(
+                    "GENERATED_PART_SOURCE_NOT_VERIFIED",
+                    "Copy-on-write generation requires a current VERIFIED source asset; "
+                    "complete license and engineering review first.",
+                    category=ErrorCategory.VALIDATION,
+                )
             derivation = self.library.plan_derivation(
                 "DER-" + uuid.uuid4().hex[:20].upper(),
                 source_revision_id, asset_id, revision_id, name,
