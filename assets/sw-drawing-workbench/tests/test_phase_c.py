@@ -570,6 +570,13 @@ class PhaseCTests(unittest.TestCase):
         env = os.environ.copy()
         env["LOCALAPPDATA"] = appdata
         env.pop("DSH_SW_WORKBENCH_HOME", None)
+        status_before = subprocess.run(
+            [sys.executable, cli, "setup-status"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+            timeout=30, env=env,
+        )
+        self.assertEqual(status_before.returncode, 0, status_before.stderr)
+        self.assertTrue(json.loads(status_before.stdout)["first_run_required"])
         result = subprocess.run(
             [sys.executable, cli, "root-add", "--path", library_root],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
@@ -578,6 +585,13 @@ class PhaseCTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         root_data = json.loads(result.stdout)
         self.assertEqual(root_data["path"], os.path.realpath(library_root))
+        status_after = subprocess.run(
+            [sys.executable, cli, "setup-status"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+            timeout=30, env=env,
+        )
+        self.assertEqual(status_after.returncode, 0, status_after.stderr)
+        self.assertFalse(json.loads(status_after.stdout)["first_run_required"])
         database = os.path.join(appdata, "SWWorkbench", "state", "workbench.sqlite3")
         self.assertTrue(os.path.isfile(database))
         self.assertFalse(os.path.commonpath([os.path.realpath(library_root),
