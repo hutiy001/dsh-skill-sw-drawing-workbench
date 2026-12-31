@@ -4,6 +4,15 @@ from __future__ import absolute_import
 import hashlib
 import os
 
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return "sha256:" + digest.hexdigest()
+
+
 def _inside_any_root(path, roots):
     canonical = os.path.realpath(path)
     for root in roots:
