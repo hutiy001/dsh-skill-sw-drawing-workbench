@@ -10,6 +10,7 @@ from .revisions import RevisionManager
 from .artifacts import ArtifactRegistry, sha256_file
 from .evidence import EvidenceBus
 from .dependencies import DependencyGraph
+from .asset_library import AssetLibrary
 
 __all__ = [
     "API_VERSION",
@@ -29,5 +30,6 @@ __all__ = [
     "ArtifactRegistry",
     "EvidenceBus",
     "DependencyGraph",
+    "AssetLibrary",
     "sha256_file",
 ]
