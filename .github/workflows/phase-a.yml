@@ -6,6 +6,7 @@ on:
       - develop/v2.0.1
       - develop/v2.1-phase-d
       - develop/v2.1-phase-d2
+      - develop/v2.1-phase-d3
   pull_request:
     branches:
       - main
