@@ -164,6 +164,15 @@ class DesignWorkflowPlanner(object):
         if not isinstance(brief.get("requirements"), list) or not brief["requirements"]:
             _fail("DESIGN_REQUIREMENTS_REQUIRED",
                   "At least one explicit design requirement is required")
+        for index, requirement in enumerate(brief["requirements"]):
+            if (not isinstance(requirement, dict)
+                    or not isinstance(requirement.get("id"), str)
+                    or not requirement["id"].strip()
+                    or not isinstance(requirement.get("text"), str)
+                    or not requirement["text"].strip()):
+                _fail("DESIGN_REQUIREMENT_INVALID",
+                      "Each requirement needs a stable id and explicit text",
+                      "design_input.requirements[%d]" % index)
         components = request["components"]
         if not isinstance(components, list) or not components:
             _fail("DESIGN_COMPONENTS_REQUIRED", "At least one component is required")
@@ -206,6 +215,20 @@ class DesignWorkflowPlanner(object):
         for component_id in component_order:
             component = next(item for item in normalized if item["component_id"] == component_id)
             route, source, route_tasks = self._route(component, reuse_results.get(component_id))
+            route_tasks = list(route_tasks)
+            if route in ("COPY_REUSE", "REVIEW_THEN_REUSE"):
+                route_tasks.append((
+                    "REGISTER_PROJECT_REFERENCE",
+                    "Register the reviewed source revision in the project manifest",
+                    True,
+                ))
+            else:
+                route_tasks.extend([
+                    ("ENGINEERING_ACCEPTANCE_REVIEW",
+                     "Complete independent engineering, tolerance, material and license review", True),
+                    ("REGISTER_ASSET_UNVERIFIED",
+                     "Register generated derivative as UNVERIFIED with source and evidence links", True),
+                ])
             previous = []
             upstream = [final_task_by_component[x] for x in component["depends_on"]]
             for sequence, (kind, title, approval) in enumerate(route_tasks, 1):
@@ -231,7 +254,14 @@ class DesignWorkflowPlanner(object):
                 "depends_on": list(component["depends_on"]),
                 "criticality": component["criticality"],
                 "final_task_id": previous[-1],
-                "lifecycle_after_generation": "UNVERIFIED",
+                "lifecycle_after_generation": (
+                    "UNCHANGED_SOURCE_LIFECYCLE" if route in ("COPY_REUSE", "REVIEW_THEN_REUSE")
+                    else "UNVERIFIED"
+                ),
+                "feature_graph_plan": (
+                    self.graph_planner.plan(component["feature_graph"])
+                    if component.get("feature_graph") is not None else None
+                ),
             })
         for component in component_plans:
             component["dependent_components"] = sorted(
