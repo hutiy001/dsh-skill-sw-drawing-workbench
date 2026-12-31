@@ -358,8 +358,8 @@ def verify_saved(sw, path, expect_components, expect_mates, log) -> bool:
         ncomp = len(clist)
         nmate = count_mates(doc)
         fixed = sum(1 for c in clist if N._prop(c, "IsFixed"))
-        ok = (ncomp == expect_components and nmate == expect_mates)
-        log("SAVED_VERIFY comps=%d/%d mates=%d/%d fixed=%d -> %s"
+        ok = (ncomp == expect_components and nmate == expect_mates and fixed == 1)
+        log("SAVED_VERIFY comps=%d/%d mates=%d/%d fixed=%d/1 -> %s"
             % (ncomp, expect_components, nmate, expect_mates, fixed,
                "PASS" if ok else "MISMATCH"))
         if not ok:
