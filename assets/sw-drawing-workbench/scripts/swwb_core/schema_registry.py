@@ -28,7 +28,11 @@ class SchemaRegistry:
                                  category=ErrorCategory.INPUT)
         root = os.path.realpath(self.schema_root)
         path = os.path.realpath(os.path.join(root, filename))
-        if os.path.commonpath([root, path]) != root:
+        try:
+            inside_root = os.path.commonpath([root, path]) == root
+        except ValueError:
+            inside_root = False
+        if not inside_root:
             raise WorkbenchError("SCHEMA_PATH_FORBIDDEN", "Schema path escapes schema_root",
                                  category=ErrorCategory.SECURITY)
         with open(path, "r", encoding="utf-8") as handle:
