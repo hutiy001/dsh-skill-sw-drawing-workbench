@@ -139,6 +139,11 @@ def execute_repair_transaction(plan, approval, source_path, copy_path, backend):
     """Copy-on-write transaction with approval/baseline checks and rollback."""
     if not isinstance(plan, dict) or plan.get("schema_version") != SCHEMA:
         raise RepairPlanError("REPAIR_PLAN_INVALID", "A supported repair plan is required")
+    supplied_fingerprint = plan.get("plan_fingerprint")
+    fingerprint_body = dict(plan)
+    fingerprint_body.pop("plan_fingerprint", None)
+    if not isinstance(supplied_fingerprint, str) or _fingerprint(fingerprint_body) != supplied_fingerprint:
+        raise RepairPlanError("REPAIR_PLAN_FINGERPRINT_INVALID", "Repair plan content does not match its fingerprint")
     if not isinstance(approval, dict) or approval.get("approved") is not True:
         raise RepairPlanError("REPAIR_APPROVAL_REQUIRED", "Explicit approval is required")
     if approval.get("plan_fingerprint") != plan.get("plan_fingerprint"):
