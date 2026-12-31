@@ -104,6 +104,21 @@ class SourceBaselineSecurityTests(unittest.TestCase):
         with self.assertRaises(FeatureEditPlanError):
             FeatureEditPlanner().plan(self.edit_request, [])
 
+    def test_path_traversal_output_name_rejected(self):
+        self.edit_request["output_name"] = ".."
+        with self.assertRaises(FeatureEditPlanError):
+            FeatureEditPlanner().plan(self.edit_request, [self.root])
+
+    def test_baseline_outside_approved_range_rejected(self):
+        self.edit_request["change"]["expected_current"] = 99
+        with self.assertRaises(FeatureEditPlanError):
+            FeatureEditPlanner().plan(self.edit_request, [self.root])
+
+    def test_step_path_traversal_output_name_rejected(self):
+        self.step_request["output_name"] = "../escape.step"
+        with self.assertRaises(NativeStepExportError):
+            NativeStepExportService().plan(self.step_request, [self.root])
+
 
 class CliCompatibilityTests(unittest.TestCase):
     def test_existing_catalog_command_remains_available(self):
