@@ -209,7 +209,8 @@ class AssetLibrary:
                 except OSError:
                     continue
         summary = {
-            "root_id": root_id, "path": root, "file_count": file_count,
+            "root_id": root_id, "path": root, "scan_mode": row["scan_mode"],
+            "file_count": file_count,
             "logical_asset_candidates": len(groups), "total_bytes": total_bytes,
             "by_format": dict(sorted(by_format.items())),
             "skipped_symlinks": skipped_symlinks,
@@ -226,7 +227,7 @@ class AssetLibrary:
         return summary
 
     def scan_library_root(self, root_id, confirm=False, actor="library-scanner",
-                          exclude_dirs=None):
+                          exclude_dirs=None, full=False):
         """Index a registered root after explicit confirmation; source files stay untouched."""
         if confirm is not True:
             raise WorkbenchError("ASSET_SCAN_CONFIRMATION_REQUIRED",
@@ -238,6 +239,7 @@ class AssetLibrary:
                                  category=ErrorCategory.VALIDATION)
         root = self.add_allowed_root(row["path"])
         preview = self.preview_library_scan(root_id, exclude_dirs=exclude_dirs)
+        force_hash = bool(full) or row["scan_mode"] == "FULL"
         excluded = set(_normal(x) for x in (
             exclude_dirs or [".git", ".svn", "__pycache__", "node_modules",
                              "_archive", "_deprecated_fork", "quarantine", "state"]
@@ -320,7 +322,8 @@ class AssetLibrary:
                     old_meta = json.loads(existing["metadata_json"])
                     same_stat = (old_meta.get("size_bytes") == item["size_bytes"]
                                  and old_meta.get("mtime_ns") == item["mtime_ns"])
-                    if same_stat and existing["status"] in {"ACTIVE", "QUARANTINED", "STALE"}:
+                    if (same_stat and not force_hash
+                            and existing["status"] in {"ACTIVE", "QUARANTINED", "STALE"}):
                         unchanged_files += 1
                         continue
                     observed_hash = _sha256_file(item["path"])
@@ -395,7 +398,8 @@ class AssetLibrary:
                     )
                 missing_files += 1
         summary = {
-            "root_id": root_id, "path": root, "preview": preview,
+            "root_id": root_id, "path": root, "scan_mode": "FULL" if force_hash else "INCREMENTAL",
+            "preview": preview,
             "imported_assets": imported_assets, "imported_files": imported_files,
             "unchanged_files": unchanged_files, "changed_files": changed_files,
             "missing_files": missing_files, "reappeared_files": reappeared_files,
