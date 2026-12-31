@@ -304,7 +304,11 @@ def execute_feature_graph(graph_path, output_path, part_template_path):
         except Exception as exc:
             raise NativeFeatureExecutionError(
                 "SOLIDWORKS_GEOMETRY_INSPECTION_FAILED", str(exc))
-        if metrics.get("solid_body_count", 0) < 1:
+        if metrics.get("solid_body_count") is None:
+            raise NativeFeatureExecutionError(
+                "SOLIDWORKS_SOLID_BODY_CLASSIFICATION_UNAVAILABLE",
+                "SolidWorks did not expose a reliable IsSolid classification for every body")
+        if metrics["solid_body_count"] < 1:
             raise NativeFeatureExecutionError(
                 "SOLIDWORKS_PART_NO_SOLID_BODY", "Native part contains no solid body")
         criteria = validated["graph"].get("acceptance_criteria")
