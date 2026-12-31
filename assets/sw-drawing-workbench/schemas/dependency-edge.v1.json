@@ -1,0 +1,24 @@
+{
+  "$id": "swwb.dependency-edge.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "upstream_id",
+    "downstream_id",
+    "relation"
+  ],
+  "properties": {
+    "upstream_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "downstream_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "relation": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}
