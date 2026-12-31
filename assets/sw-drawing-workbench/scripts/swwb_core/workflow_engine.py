@@ -227,6 +227,29 @@ class WorkflowEngine(object):
             )
 
     def _refresh_run(self, run_id):
+        pending = self.store.connection.execute(
+            "SELECT * FROM workflow_tasks WHERE run_id=? "
+            "AND state IN ('PENDING','PENDING_APPROVAL') ORDER BY task_id", (run_id,)
+        ).fetchall()
+        for task in pending:
+            deps = _decode(task["depends_on_json"], [])
+            if not deps:
+                continue
+            placeholders = ",".join("?" for _ in deps)
+            dep_rows = self.store.connection.execute(
+                "SELECT task_id,state FROM workflow_tasks WHERE run_id=? AND task_id IN (" +
+                placeholders + ")", [run_id] + deps,
+            ).fetchall()
+            failed = [row["task_id"] for row in dep_rows
+                      if row["state"] in ("FAILED_FINAL", "REJECTED", "BLOCKED", "CANCELLED")]
+            if failed:
+                self.store.connection.execute(
+                    "UPDATE workflow_tasks SET state='BLOCKED',updated_at=? "
+                    "WHERE run_id=? AND task_id=?",
+                    (utc_now(), run_id, task["task_id"]),
+                )
+                self._event(run_id, task["task_id"], "TASK_BLOCKED", "workflow-engine",
+                            {"failed_dependencies": sorted(failed)})
         rows = self.store.connection.execute(
             "SELECT state FROM workflow_tasks WHERE run_id=?", (run_id,)
         ).fetchall()
@@ -241,9 +264,9 @@ class WorkflowEngine(object):
             state = "SUCCEEDED"
         elif any(item == "PENDING_APPROVAL" for item in states):
             state = "WAITING_APPROVAL"
-        elif any(item in ("PENDING", "FAILED_RETRYABLE") for item in states):
+        elif any(item == "PENDING" for item in states):
             state = "READY"
-        elif any(item in ("FAILED_FINAL", "REJECTED") for item in states):
+        elif any(item in ("FAILED_FINAL", "FAILED_RETRYABLE", "REJECTED") for item in states):
             state = "FAILED"
         elif any(item == "BLOCKED" for item in states):
             state = "BLOCKED"
@@ -274,9 +297,16 @@ class WorkflowEngine(object):
                    "Workflow runs require a frozen design baseline")
         baseline = _decode(revision["baseline_json"], {})
         expected = baseline.get("design_workflow_plan_fingerprint")
-        if expected and expected != plan["plan_fingerprint"]:
+        if not expected:
+            _error("WORKFLOW_BASELINE_PLAN_BINDING_REQUIRED",
+                   "Frozen revision baseline must bind design_workflow_plan_fingerprint")
+        if expected != plan["plan_fingerprint"]:
             _error("WORKFLOW_BASELINE_PLAN_MISMATCH",
                    "Plan fingerprint differs from the frozen revision baseline")
+        design_input_fp = baseline.get("design_input_fingerprint")
+        if design_input_fp and design_input_fp != plan.get("design_input_fingerprint"):
+            _error("WORKFLOW_BASELINE_INPUT_MISMATCH",
+                   "Plan design input fingerprint differs from the frozen revision baseline")
         existing = self.store.connection.execute(
             "SELECT * FROM workflow_runs WHERE idempotency_key=?", (idempotency_key,)
         ).fetchone()
@@ -422,8 +452,8 @@ class WorkflowEngine(object):
                        {"state": run["state"]})
             now = _now_dt()
             rows = self.store.connection.execute(
-                "SELECT * FROM workflow_tasks WHERE run_id=? AND state IN "
-                "('PENDING','FAILED_RETRYABLE') ORDER BY task_id", (run_id,)
+                "SELECT * FROM workflow_tasks WHERE run_id=? AND state='PENDING' "
+                "ORDER BY task_id", (run_id,)
             ).fetchall()
             for task in rows:
                 satisfied, failed = self._dependencies_satisfied(run_id, task)
