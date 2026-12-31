@@ -33,7 +33,17 @@ metadata:
 > `run <script.py> --args...`。入口会自动固定 `PYTHONUTF8=1`，避免中文 Windows
 > 控制台把 `✓` / `↔` 打成 GBK 崩溃。
 >
-> **本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。资产索引默认存放在当前 Windows 用户的 LOCALAPPDATA\SWWorkbench\state\workbench.sqlite3（可通过 DSH_SW_WORKBENCH_HOME 覆盖），与原始模型库分离。
+> **V2.1 D3 本地优先零件策略**：每个零件先查询用户已注册的本地模型库；只有找到合适且许可/生命周期允许的候选时才建议复制修改。几何相似度只用于候选排序，接口指纹缺失不得视为匹配，接口明确冲突必须阻断复用建议。默认只使用 VERIFIED 资产；UNVERIFIED 候选必须由用户显式开启检索并经过许可和工程审查。复制修改一律 copy-on-write，禁止覆盖原始模型。没有合适候选时，优先调用已有 PartForge 原型；不支持的形状走 Feature Graph / SolidWorks 原生参数化建模。真实产品默认 L3 工程细节级，禁止用简单 Box/Cylinder 代替真实结构。AI 新生成零件归档后初始状态必须为 UNVERIFIED，只有当前许可证据和工程验证证据齐全才可升级 VERIFIED。TraceParts 等在线目录仅作为用户明确要求品牌/型号/特殊标准件时的可选参考，不是建模主链路。
+>
+> 零件智能检索 CLI：
+> ```bash
+> PY="${DSH_SW_PYTHON:-python}"
+> T="${SKILL_ROOT:-<插件资源目录>}"
+> $PY $T/scripts/part_intelligence.py plan --target-json "<零件需求 JSON>" 
+> # 若用户明确允许同时检索未验证候选，再加 --include-unverified
+> ```
+>
+**本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。资产索引默认存放在当前 Windows 用户的 LOCALAPPDATA\SWWorkbench\state\workbench.sqlite3（可通过 DSH_SW_WORKBENCH_HOME 覆盖），与原始模型库分离。
 >
 > 先执行 root-add，再展示 scan-preview 的文件数、格式分布、候选分组和容量；用户明确确认后才能执行 scan --confirm。原始 CAD 文件只读。后续默认增量扫描；停用根目录只停止扫描，不删除索引或源文件。
 >
