@@ -64,7 +64,24 @@ asset_library:
   default_lifecycle_status: "QUARANTINED"
   require_license_evidence: true
   require_current_validation_evidence: true
-  allowed_roots: []          # 必须由部署者显式配置；不自动信任旧索引中的绝对路径
+  root_registry:
+    backend: "sqlite"
+    table: "library_roots"
+    first_run: "ask_user_to_select"
+    allow_multiple_roots: true
+    never_scan_unregistered_paths: true
+    never_modify_source_files: true
+    disable_means: "stop_scanning_keep_indexed_assets"
+  scan:
+    default_mode: "INCREMENTAL"
+    require_preview_before_scan: true
+    require_explicit_confirmation: true
+    hash_on_first_import: true
+    compare_size_and_mtime_before_rehash: true
+    excluded_directories: [".git", ".svn", "__pycache__", "node_modules", "_archive", "_deprecated_fork", "quarantine", "state"]
+    skip_symlinks: true
+    missing_file_policy: "mark_missing_keep_record"
+  allowed_roots: []          # 仅兼容显式部署配置；交互注册的根目录持久化在 SQLite
   search:
     default_statuses: ["VERIFIED"]
     include_unverified_by_default: false
