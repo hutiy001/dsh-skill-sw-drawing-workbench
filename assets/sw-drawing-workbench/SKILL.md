@@ -46,6 +46,8 @@ metadata:
 > $PY $T/scripts/asset_library.py scan-preview --root-id "<ROOT-ID>"
 > # 展示预览并取得用户确认后才执行：
 > $PY $T/scripts/asset_library.py scan --root-id "<ROOT-ID>" --confirm
+> # 需要全量重新计算文件 Hash 时：
+> $PY $T/scripts/asset_library.py scan --root-id "<ROOT-ID>" --confirm --full
 > ```
 >
 > **DSH 模型调用策略（一律用当前会话选定的模型，2026-12-01 用户拍板）**：
