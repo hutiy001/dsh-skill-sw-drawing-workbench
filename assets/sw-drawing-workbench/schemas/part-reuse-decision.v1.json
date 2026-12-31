@@ -63,7 +63,9 @@
               "COPY_AND_REUSE_AFTER_VALIDATION",
               "COPY_AND_ADAPT_AFTER_INTERFACE_REVIEW",
               "REFERENCE_ONLY",
-              "GENERATE_NEW_OR_REDESIGN"
+              "GENERATE_NEW_OR_REDESIGN",
+              "REVIEW_SOURCE_THEN_REUSE",
+              "REVIEW_SOURCE_THEN_ADAPT"
             ]
           },
           "scale_hints": {
