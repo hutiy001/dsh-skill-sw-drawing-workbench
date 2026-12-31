@@ -57,16 +57,17 @@ def _collect_mate_errors(doc):
             return
         name = _text(N._prop(item, "Name"))
         try:
-            warning = False
-            error_code = item.GetErrorCode2(warning)
+            native_result = item.GetErrorCode2()
+            if isinstance(native_result, tuple):
+                error_code = native_result[0]
+                warning = native_result[1] if len(native_result) > 1 else False
+            else:
+                error_code = native_result
+                warning = False
         except Exception:
-            try:
-                error_code = item.GetErrorCode2()
-                warning = False
-            except Exception:
-                # Missing API support is evidence-unavailable, not "no errors".
-                error_code = -1
-                warning = False
+            # Missing API support is evidence-unavailable, not "no errors".
+            error_code = -1
+            warning = False
         records.append({
             "name": name, "type": feature_type,
             "error_code": int(error_code) if isinstance(error_code, (int, float)) else -1,
