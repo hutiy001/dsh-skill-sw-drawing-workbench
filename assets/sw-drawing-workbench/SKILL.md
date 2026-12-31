@@ -80,6 +80,14 @@ metadata:
 - 有效 Feature Graph 必须先输出确定性拓扑建模计划并由用户审查；没有图时先进入 AUTHOR_FEATURE_GRAPH，不得自动猜测缺失尺寸或特征。
 - 每个组件任务必须遵守上游组件依赖；任何 CAD 变更前必须取得明确批准。D3-E 计划只提供任务编排，不调用 SolidWorks，也不代表真机验证通过。
 - D3-E 详细设计与状态记录见 `docs/architecture/V2.1-phase-D3E-design-workflow.md`。
+- D3-F 工作流导入必须绑定已冻结的项目修订版，基线中必须记录精确的 `design_workflow_plan_fingerprint`；计划指纹不一致、幂等键冲突或任务依赖成环时必须失败关闭。
+- 使用 `part_intelligence.py workflow import/status/approve/claim/heartbeat/complete/fail/retry/recover/reconcile/events` 管理持久化任务。CLI 的 claim 只领取任务，不执行 CAD；实际执行必须由显式注册的 worker handler 负责。
+- 每个执行尝试必须记录 worker、attempt ID、输入指纹、租约 token 和到期时间。完成/失败回报及 heartbeat 必须携带当前 attempt ID 与 lease token；租约过期后不可续期，过期 token 一律拒绝。
+- 重试必须人工显式请求；需要审批的任务每次新尝试都必须重新审批，并绑定相同计划指纹和新的 attempt number。
+- Worker 租约过期时，外部 CAD 操作结果视为未知：任务进入 NEEDS_RECONCILIATION，禁止自动重跑。必须由操作员提供证据引用并确认 SUCCEEDED / NOT_EXECUTED / FAILED 后才能继续。
+- 工作流事件按顺序追加保存，并镜像进入项目事件账本。离线执行引擎不代表 SolidWorks COM、建模、重建、导出或真机验收已经通过。
+- D3-F 详细设计与状态记录见 `docs/architecture/V2.1-phase-D3F-workflow-execution-engine.md`。
+
 
 
 **本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。资产索引默认存放在当前 Windows 用户的 LOCALAPPDATA\SWWorkbench\state\workbench.sqlite3（可通过 DSH_SW_WORKBENCH_HOME 覆盖），与原始模型库分离。
