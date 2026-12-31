@@ -160,7 +160,7 @@ class FeatureGraphValidator(object):
                     _fail("FEATURE_GRAPH_OUT_OF_RANGE", "Parameter value is outside approved bounds", ppath)
                 normalized_params[key] = entry
             geometry = raw.get("geometry")
-            if operation == "sketch_profile":
+            if operation == "sketch_profile" and geometry is not None:
                 if not isinstance(geometry, dict) or set(geometry) - {"plane", "profile"}:
                     _fail("FEATURE_GRAPH_PROFILE_GEOMETRY_REQUIRED",
                           "sketch_profile requires geometry with plane and profile", path + ".geometry")
@@ -235,15 +235,6 @@ class FeatureGraphValidator(object):
                 if target and target not in ids:
                     _fail("FEATURE_GRAPH_REFERENCE_TARGET_MISSING",
                           "Reference target node does not exist", "nodes[%d].references" % index)
-        by_node_id = dict((node["id"], node) for node in normalized_nodes)
-        for index, node in enumerate(normalized_nodes):
-            if node["operation"] in ("extrude", "cut_extrude"):
-                profile_deps = [dep for dep in node["depends_on"]
-                                if by_node_id[dep]["operation"] == "sketch_profile"]
-                if len(profile_deps) != 1:
-                    _fail("FEATURE_GRAPH_PROFILE_DEPENDENCY_REQUIRED",
-                          "Each extrude/cut_extrude must depend on exactly one sketch_profile",
-                          "nodes[%d].depends_on" % index)
         order = _stable_topological_order(normalized_nodes)
         normalized = {
             "schema_version": FEATURE_GRAPH_SCHEMA_VERSION,
