@@ -290,7 +290,8 @@ class WorkbenchStore:
 
     def get_row(self, table, key_column, key):
         if table not in {"projects", "revisions", "artifacts", "evidence", "assets",
-                         "asset_revisions", "physical_files", "asset_fingerprints", "derivations"}:
+                         "asset_revisions", "physical_files", "asset_fingerprints", "derivations",
+                         "library_roots", "library_scan_runs"}:
             raise ValueError("Unsupported table")
         row = self.connection.execute(
             "SELECT * FROM " + table + " WHERE " + key_column + " = ?", (key,)
