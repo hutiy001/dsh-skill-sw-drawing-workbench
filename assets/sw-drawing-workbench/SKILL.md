@@ -45,6 +45,15 @@ metadata:
 >
 **V2.1 D3-B 本地几何索引与 PartForge 联动**：仅在用户已经注册并完成预览/确认扫描的模型库中，对索引数据库已有的当前版本 STEP/SLDPRT 文件生成几何指纹；不得直接遍历新路径。先校验文件哈希、文件状态和当前 revision，再启动隔离的 CadQuery/OpenCascade 或 SolidWorks 2024 COM worker。STEP/SLDPRT 分析只采集包络、体积、表面积、拓扑、特征树摘要和中性圆柱面提示；圆柱面不得直接等同于孔、螺纹孔或配合接口。几何/接口指纹均保持 UNVERIFIED，不能自动提升资产状态。原始文件不得保存或修改。命令：`$PY $T/scripts/part_intelligence.py index-geometry --format BOTH --limit 100`。STEP 需要可选 CadQuery 环境；SLDPRT 需要 Windows、SolidWorks 2024 和兼容 comtypes。若 worker 缺失或失败，记录为 SKIPPED，不影响其他文件。查看已有 PartForge 原型：`$PY $T/scripts/part_intelligence.py catalog`；建议原型：`$PY $T/scripts/part_intelligence.py classify --name "<零件名称>" --category "<类别>"`。分类结果仅为建议，不得自动锻造；必须先核实规格、接口和尺寸来源。
 >
+**V2.1 D3-C 原生参数化修改与 PartForge 生成**：
+- 首选本地当前 VERIFIED 的原生 SLDPRT；只有用户明确授权修改设计输入、且目标维度已有明确 SolidWorks 标识时，才可执行 copy-on-write 派生。
+- 派生前必须确认 source_asset_revision_id、source_file_id、当前 revision、资产 VERIFIED 状态、文件 ACTIVE 状态及文件 SHA-256 与索引一致。仅允许在已注册模型库根目录内创建新文件；不得覆盖或修改源文件。
+- 每个尺寸变更必须给出精确维度名（例如 D1@Sketch1）、expected_current_mm、value_mm、min_mm、max_mm；缺少工程边界或当前值与基线不符时立即停止，不得猜测尺寸名、默认值或上下限。
+- 通过 derive-native 请求 JSON 调用隔离的 SolidWorks 2024 worker。worker 只打开暂存副本，修改命名驱动尺寸，重建、读回尺寸并采集几何指标，再 SaveAs 到新路径。源文件哈希必须在前后保持一致。
+- 无适用的原生参数化源模型时，只有在 PartForge 已有原型且规格/参数已确认的情况下，才可调用 forge-native。PartForge 在隔离进程生成 STEP，再由 SolidWorks 2024 导入并另存为 SLDPRT。STEP 导入的 SLDPRT 只有可编辑 B-rep，不得声称保留了 PartForge 原生草图/拉伸特征历史。
+- 两条路径产生的新资产一律登记为 UNVERIFIED。几何、接口和标准字段是生成/分析证据，不是强度、寿命、材料、GD&T、配合或标准认证；未经独立工程与许可验证不得升级 VERIFIED。
+- 任何失败均不得回退为直接改源文件、覆盖文件、猜测参数或自动放宽边界。命令样例与 JSON 字段见 docs/architecture/V2.1-phase-D3C-design.md。
+>
 **本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。资产索引默认存放在当前 Windows 用户的 LOCALAPPDATA\SWWorkbench\state\workbench.sqlite3（可通过 DSH_SW_WORKBENCH_HOME 覆盖），与原始模型库分离。
 >
 > 先执行 root-add，再展示 scan-preview 的文件数、格式分布、候选分组和容量；用户明确确认后才能执行 scan --confirm。原始 CAD 文件只读。后续默认增量扫描；停用根目录只停止扫描，不删除索引或源文件。
