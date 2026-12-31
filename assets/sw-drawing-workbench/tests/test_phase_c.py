@@ -564,6 +564,8 @@ class PhaseCTests(unittest.TestCase):
     def test_asset_library_cli_uses_per_user_database_by_default(self):
         library_root = os.path.join(self.root, "default-db-library")
         os.makedirs(library_root)
+        with open(os.path.join(library_root, "sample.step"), "wb") as handle:
+            handle.write(b"sample-geometry")
         appdata = os.path.join(self.root, "local-app-data")
         cli = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts",
                                            "asset_library.py"))
@@ -585,6 +587,22 @@ class PhaseCTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         root_data = json.loads(result.stdout)
         self.assertEqual(root_data["path"], os.path.realpath(library_root))
+        preview_result = subprocess.run(
+            [sys.executable, cli, "scan-preview", "--root-id", root_data["root_id"]],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+            timeout=30, env=env,
+        )
+        self.assertEqual(preview_result.returncode, 0, preview_result.stderr)
+        preview_data = json.loads(preview_result.stdout)
+        self.assertTrue(preview_data["preview_id"])
+        scan_result = subprocess.run(
+            [sys.executable, cli, "scan", "--root-id", root_data["root_id"],
+             "--preview-id", preview_data["preview_id"], "--confirm"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+            timeout=30, env=env,
+        )
+        self.assertEqual(scan_result.returncode, 0, scan_result.stderr)
+        self.assertEqual(json.loads(scan_result.stdout)["imported_files"], 1)
         status_after = subprocess.run(
             [sys.executable, cli, "setup-status"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
