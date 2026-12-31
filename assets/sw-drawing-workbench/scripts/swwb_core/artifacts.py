@@ -26,6 +26,11 @@ class ArtifactRegistry:
     def register(self, artifact_id, project_id, revision_id, artifact_type, path,
                  producer, metadata=None, dependencies=None, source_refs=None,
                  actor="artifact-registry"):
+        if not all(isinstance(value, str) and value.strip()
+                   for value in (artifact_id, project_id, revision_id, artifact_type, producer)):
+            raise WorkbenchError("ARTIFACT_INPUT_INVALID",
+                                 "Artifact identity, project, revision, type and producer are required",
+                                 category=ErrorCategory.INPUT)
         revision = self.store.get_row("revisions", "revision_id", revision_id)
         if not revision or revision["project_id"] != project_id:
             raise WorkbenchError("ARTIFACT_REVISION_INVALID",
