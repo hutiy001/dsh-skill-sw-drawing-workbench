@@ -103,6 +103,12 @@ metadata:
 - 原生零件执行只能由 `BUILD_FEATURE_GRAPH_PART` 工作流任务触发，且必须通过 D3-F 当前尝试的数据库审批记录。不得从普通文件参数直接执行 CAD 修改。
 - G2 暂不宣称草图完全尺寸约束、任意方向切除交叠、完整几何尺寸/体积断言或 SolidWorks 2024 真机通过；这些必须在最终统一安装验收时检查。
 - D3-G2 详细设计见 `docs/architecture/V2.1-phase-D3G2-feature-graph-native-part-executor.md`。
+- D3-G3 原生零件只有在显式 Feature Graph `acceptance_criteria` 全部通过后才能标记为 VERIFIED；缺失指标、COM 读数不可用或任何尺寸超差均必须 fail-closed。
+- G3 支持实体数量、体积范围、X/Y/Z 包围盒范围、面数量及必需特征树名称检查。验收规则来自已批准设计输入，不得根据生成结果反向臆造。
+- 每个 G3 原生零件必须生成 `<part>.validation.json` 证据文件，包含模型/图纸哈希、测量指标、逐项检查、审批与工作流尝试来源。禁止覆盖已有零件或证据文件。
+- 几何验收失败的模型保留用于诊断，但生命周期标记为 `QUARANTINED`，不得登记为可复用的 VERIFIED 资产。
+- G3 详细设计见 `docs/architecture/V2.1-phase-D3G3-geometry-validation-engine.md`。
+
 
 
 
