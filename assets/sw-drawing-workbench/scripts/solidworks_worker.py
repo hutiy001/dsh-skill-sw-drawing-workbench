@@ -1,0 +1,258 @@
+"""Isolated Windows worker for explicitly approved SolidWorks operations.
+
+Importing this module is safe on non-Windows hosts. COM libraries are imported
+only inside operations that actually require SolidWorks.
+"""
+from __future__ import absolute_import
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import sys
+
+from swwb_core.worker_protocol import (
+    WorkerProtocolError, validate_worker_request,
+)
+
+MAX_LOG_CHARS = 32 * 1024
+SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe"))
+
+
+def _response(request_id, status, result=None, error=None):
+    response = {
+        "protocol_version": "1.0",
+        "message_type": "RESPONSE",
+        "request_id": request_id,
+        "status": status,
+        "result": result or {},
+    }
+    if error:
+        response["error"] = error
+    return response
+
+
+def _path_in_roots(path, roots, must_exist=False):
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("Path must be a non-empty string")
+    canonical = os.path.realpath(os.path.abspath(path))
+    if must_exist and not os.path.exists(canonical):
+        raise ValueError("Path does not exist: " + canonical)
+    for root in roots:
+        if not isinstance(root, str) or not root.strip():
+            continue
+        canonical_root = os.path.realpath(os.path.abspath(root))
+        try:
+            root_cmp = os.path.normcase(canonical_root)
+            path_cmp = os.path.normcase(canonical)
+            if os.path.commonpath([root_cmp, path_cmp]) == root_cmp:
+                return canonical
+        except ValueError:
+            continue
+    raise ValueError("Path is outside all approved roots: " + canonical)
+
+
+def _validate_build_payload(payload):
+    approval = payload.get("approval")
+    if not isinstance(approval, dict) or approval.get("approved") is not True:
+        raise ValueError("A positive workflow approval record is required")
+    for key in ("approval_ref", "reviewer", "plan_fingerprint"):
+        if not isinstance(approval.get(key), str) or not approval[key].strip():
+            raise ValueError("Approval field is required: " + key)
+    context = payload.get("workflow_context")
+    if not isinstance(context, dict):
+        raise ValueError("Database-bound workflow_context is required")
+    for key in ("run_id", "task_id", "attempt_id", "worker_id", "input_fingerprint"):
+        if not isinstance(context.get(key), str) or not context[key].strip():
+            raise ValueError("Workflow context field is required: " + key)
+    if (isinstance(context.get("attempt_number"), bool)
+            or not isinstance(context.get("attempt_number"), int)
+            or context["attempt_number"] < 1):
+        raise ValueError("workflow_context.attempt_number must be a positive integer")
+    roots = payload.get("allowed_roots")
+    if not isinstance(roots, list) or not roots:
+        raise ValueError("allowed_roots must be a non-empty list")
+    recipe_path = _path_in_roots(payload.get("recipe_path"), roots, True)
+    if not os.path.isfile(recipe_path) or os.path.splitext(recipe_path)[1].lower() != ".json":
+        raise ValueError("recipe_path must be an existing JSON file")
+    output_path = payload.get("output_path")
+    if not isinstance(output_path, str) or not output_path.strip():
+        raise ValueError("output_path is required")
+    output_path = os.path.abspath(output_path)
+    _path_in_roots(os.path.dirname(output_path), roots, True)
+    if os.path.exists(output_path):
+        raise ValueError("Refusing to overwrite an existing native assembly")
+    if os.path.splitext(output_path)[1].lower() != ".sldasm":
+        raise ValueError("output_path must end in .SLDASM")
+    with open(recipe_path, "r", encoding="utf-8") as handle:
+        recipe = json.load(handle)
+    base = recipe.get("base") or {}
+    if not base.get("path"):
+        raise ValueError("Assembly recipe base.path is required")
+    base_path = _path_in_roots(base["path"], roots, True)
+    if not os.path.isfile(base_path) or os.path.splitext(base_path)[1].lower() != ".sldprt":
+        raise ValueError("Assembly base must be an existing .SLDPRT file")
+    components = recipe.get("components") or []
+    if not isinstance(components, list):
+        raise ValueError("Assembly recipe components must be a list")
+    for component in components:
+        if not isinstance(component, dict) or not component.get("path"):
+            raise ValueError("Every assembly component requires a source path")
+        component_path = _path_in_roots(component["path"], roots, True)
+        if (not os.path.isfile(component_path)
+                or os.path.splitext(component_path)[1].lower() != ".sldprt"):
+            raise ValueError("Every assembly component must be an existing .SLDPRT file")
+    return recipe_path, output_path, roots, approval, context
+
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return "sha256:" + digest.hexdigest()
+
+
+def _run_probe():
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import sw_native
+    ok, detail = sw_native.probe_host()
+    if not ok:
+        return "BLOCKED", {}, {
+            "code": "SOLIDWORKS_HOST_UNAVAILABLE",
+            "message": "SolidWorks host prerequisites are not available",
+            "details": {"probe": detail},
+        }
+    return "SUCCEEDED", {"host_ready": True, "probe": detail}, None
+
+
+def _run_assembly_recipe(payload):
+    recipe_path, output_path, roots, approval, context = _validate_build_payload(payload)
+    if os.name != "nt":
+        return "BLOCKED", {}, {
+            "code": "SOLIDWORKS_WINDOWS_REQUIRED",
+            "message": "SolidWorks COM execution is supported only on Windows",
+        }
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import comtypes
+    comtypes.CoInitialize()
+    captured = io.StringIO()
+    try:
+        import build_assembly
+        log_dir = os.path.join(os.path.dirname(output_path), "logs")
+        with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(captured):
+            exit_code = build_assembly.run(
+                recipe_path, output_path, log_dir, None, None,
+            )
+        summary_path = os.path.join(
+            os.path.dirname(output_path), "review", "native_build.json",
+        )
+        summary = {}
+        if os.path.isfile(summary_path):
+            with open(summary_path, "r", encoding="utf-8") as handle:
+                summary = json.load(handle)
+        valid = (
+            exit_code == 0 and summary.get("saved") is True
+            and summary.get("saved_verified") is True
+            and os.path.isfile(output_path) and os.path.getsize(output_path) > 0
+        )
+        if not valid:
+            return "FAILED", {"exit_code": exit_code, "summary": summary,
+                              "log_tail": captured.getvalue()[-MAX_LOG_CHARS:]}, {
+                "code": "SOLIDWORKS_ASSEMBLY_BUILD_FAILED",
+                "message": "Native builder did not pass its saved-content verification",
+            }
+        artifact = {
+            "path": output_path,
+            "sha256": _sha256_file(output_path),
+            "size_bytes": os.path.getsize(output_path),
+            "document_type": "SLDASM",
+            "saved_verified": True,
+            "source_recipe": recipe_path,
+            "approval_ref": approval["approval_ref"],
+            "reviewer": approval["reviewer"],
+            "plan_fingerprint": approval["plan_fingerprint"],
+            "workflow_context": context,
+        }
+        return "SUCCEEDED", {
+            "artifact": artifact, "builder_summary": summary,
+            "log_tail": captured.getvalue()[-MAX_LOG_CHARS:],
+        }, None
+    finally:
+        try:
+            comtypes.CoUninitialize()
+        except Exception:
+            pass
+
+
+def dispatch(request):
+    request = validate_worker_request(request)
+    request_id = request["request_id"]
+    operation = request["operation"]
+    if operation not in SUPPORTED_OPERATIONS:
+        return _response(request_id, "BLOCKED", error={
+            "code": "WORKER_OPERATION_UNSUPPORTED",
+            "message": "Worker operation is not registered: " + operation,
+        })
+    try:
+        if operation == "probe_host":
+            status, result, error = _run_probe()
+        elif operation == "build_assembly_recipe":
+            status, result, error = _run_assembly_recipe(request["payload"])
+        else:
+            status, result, error = "BLOCKED", {}, {
+                "code": "WORKER_OPERATION_UNSUPPORTED",
+                "message": "Worker operation is not registered",
+            }
+        return _response(request_id, status, result, error)
+    except WorkerProtocolError as exc:
+        return _response(request_id, "FAILED", error={
+            "code": exc.code, "message": str(exc),
+        })
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        return _response(request_id, "FAILED", error={
+            "code": "WORKER_INPUT_OR_IO_ERROR", "message": str(exc),
+        })
+    except Exception as exc:
+        return _response(request_id, "FAILED", error={
+            "code": "SOLIDWORKS_WORKER_EXCEPTION",
+            "message": type(exc).__name__ + ": " + str(exc),
+        })
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv != ["--stdio"]:
+        sys.stderr.write("Usage: solidworks_worker.py --stdio\n")
+        return 2
+    raw = sys.stdin.buffer.readline(1024 * 1024 + 2)
+    if not raw or len(raw) > 1024 * 1024 + 1 or not raw.endswith(b"\n"):
+        return 3
+    try:
+        request = json.loads(raw.decode("utf-8"))
+        response = dispatch(request)
+    except Exception as exc:
+        request_id = ""
+        try:
+            request_id = json.loads(raw.decode("utf-8")).get("request_id", "")
+        except Exception:
+            pass
+        response = _response(request_id, "FAILED", error={
+            "code": getattr(exc, "code", "WORKER_REQUEST_INVALID"),
+            "message": str(exc),
+        })
+    sys.stdout.write(json.dumps(
+        response, ensure_ascii=False, allow_nan=False,
+        sort_keys=True, separators=(",", ":"),
+    ) + "\n")
+    sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

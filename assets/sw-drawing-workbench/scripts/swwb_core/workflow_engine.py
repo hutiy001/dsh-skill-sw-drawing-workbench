@@ -84,7 +84,7 @@ def _validate_plan(plan):
         mutation_kinds = {
             "COPY_SOURCE_TO_PROJECT", "ADAPT_FEATURES", "EXECUTE_FEATURE_GRAPH",
             "GENERATE_PARTFORGE_STEP", "CONVERT_TO_NATIVE_PART",
-            "REGISTER_ASSET_UNVERIFIED",
+            "REGISTER_ASSET_UNVERIFIED", "BUILD_ASSEMBLY_RECIPE",
         }
         if item["kind"] in mutation_kinds and not item["approval_required"]:
             _error("WORKFLOW_MUTATION_APPROVAL_REQUIRED",

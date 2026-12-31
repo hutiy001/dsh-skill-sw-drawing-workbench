@@ -14,7 +14,7 @@ from swwb_core import (
     FeatureGraphValidator, FeatureGraphPlanner, FeatureGraphSerializer,
     FeatureEditPlanner, NativeStepExportService,
     EngineeringAcceptanceService, generate_fmea, DesignWorkflowPlanner,
-    WorkflowEngine,
+    WorkflowEngine, WorkerSupervisor, WorkflowWorkerAdapter,
 )
 from partforge_catalog import classify_part, load_catalog
 
@@ -143,6 +143,15 @@ def main(argv=None):
     wf_events = workflow_actions.add_parser("events", help="Read ordered workflow events")
     wf_events.add_argument("--run-id", required=True)
     wf_events.add_argument("--after-sequence", type=int, default=0)
+    wf_dispatch = workflow_actions.add_parser("dispatch-claimed", help="Dispatch a previously approved and claimed task to its registered worker")
+    wf_dispatch.add_argument("--run-id", required=True)
+    wf_dispatch.add_argument("--task-id", required=True)
+    wf_dispatch.add_argument("--attempt-id", required=True)
+    wf_dispatch.add_argument("--worker-id", required=True)
+    worker = sub.add_parser("worker", help="Run isolated SolidWorks worker diagnostics")
+    worker_actions = worker.add_subparsers(dest="worker_action")
+    worker_probe = worker_actions.add_parser("probe", help="Check SolidWorks host prerequisites in a worker process")
+    worker_probe.add_argument("--timeout-seconds", type=float, default=30)
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("a command is required")
@@ -158,6 +167,23 @@ def main(argv=None):
         _write_json(result)
         return 0
     try:
+        if args.command == "worker":
+            if not args.worker_action:
+                parser.error("worker requires an action")
+            scripts_dir = os.path.dirname(os.path.abspath(__file__))
+            worker_script = os.path.join(scripts_dir, "solidworks_worker.py")
+            supervisor = WorkerSupervisor(
+                worker_script, python_executable=getattr(args, "python", None),
+                cwd=scripts_dir,
+            )
+            if args.worker_action != "probe":
+                parser.error("worker requires the probe action")
+            from swwb_core.worker_protocol import create_worker_request
+            request = create_worker_request("probe_host", {}, timeout_ms=30000)
+            result = supervisor.execute(request, args.timeout_seconds)
+            _write_json(result)
+            return 0 if (result.get("transport_state") == "COMPLETED"
+                         and (result.get("response") or {}).get("status") == "SUCCEEDED") else 1
         if args.command == "workflow":
             if not args.workflow_action:
                 parser.error("workflow requires an action")
@@ -208,6 +234,45 @@ def main(argv=None):
                         args.run_id, args.task_id, args.attempt_id, args.outcome,
                         args.actor, args.evidence_ref, args.notes,
                     )
+                elif args.workflow_action == "dispatch-claimed":
+                    attempt = store.connection.execute(
+                        "SELECT * FROM workflow_attempts WHERE attempt_id=? AND run_id=? AND task_id=?",
+                        (args.attempt_id, args.run_id, args.task_id),
+                    ).fetchone()
+                    task = store.connection.execute(
+                        "SELECT * FROM workflow_tasks WHERE run_id=? AND task_id=?",
+                        (args.run_id, args.task_id),
+                    ).fetchone()
+                    if (not attempt or not task or task["state"] != "RUNNING"
+                            or task["active_attempt_id"] != args.attempt_id
+                            or attempt["worker_id"] != args.worker_id):
+                        raise ValueError("Claim, attempt, or worker identity is not current")
+                    claim = {
+                        "run_id": args.run_id, "task_id": args.task_id,
+                        "attempt_id": args.attempt_id,
+                        "attempt_number": attempt["attempt_number"],
+                        "lease_token": attempt["lease_token"],
+                        "lease_expires_at": attempt["lease_expires_at"],
+                        "input_fingerprint": attempt["input_fingerprint"],
+                        "worker_id": attempt["worker_id"],
+                    }
+                    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+                    supervisor = WorkerSupervisor(
+                        os.path.join(scripts_dir, "solidworks_worker.py"), cwd=scripts_dir,
+                    )
+                    adapter = WorkflowWorkerAdapter(
+                        store, engine, supervisor, args.worker_id,
+                    )
+                    result = adapter.execute_claimed_task(args.run_id, claim)
+                    _write_json(result)
+                    if result.get("outcome_unknown"):
+                        return 2
+                    workflow = result.get("workflow") or {}
+                    states = [item.get("state") for item in workflow.get("tasks", [])]
+                    response_status = (result.get("response") or {}).get("status")
+                    return 0 if (result.get("transport_state") == "COMPLETED"
+                                  and response_status == "SUCCEEDED"
+                                  and "SUCCEEDED" in states) else 1
                 else:
                     result = engine.list_events(args.run_id, args.after_sequence)
                 _write_json(result)
