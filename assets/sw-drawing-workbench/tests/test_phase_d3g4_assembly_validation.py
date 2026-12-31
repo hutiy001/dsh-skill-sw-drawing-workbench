@@ -14,6 +14,7 @@ if SCRIPTS not in sys.path:
 from swwb_core.assembly_validation import AssemblyRecipeError, validate_assembly_recipe
 from swwb_core.design_workflow import DesignWorkflowError, DesignWorkflowPlanner
 import build_assembly
+import solidworks_worker
 
 
 def recipe(root):
@@ -130,6 +131,53 @@ class AssemblyRecipeValidationTests(unittest.TestCase):
             value["mates"][0]["value"] = -1
             with self.assertRaises(AssemblyRecipeError):
                 validate_assembly_recipe(value, [root], True)
+
+
+class AssemblyWorkerPreflightTests(unittest.TestCase):
+    def _payload(self, root, recipe_path, output_path):
+        return {
+            "recipe_path": recipe_path, "output_path": output_path,
+            "allowed_roots": [root],
+            "approval": {"approved": True, "approval_ref": "approval://g4",
+                         "reviewer": "engineer", "plan_fingerprint": "sha256:plan"},
+            "workflow_context": {
+                "run_id": "RUN-g4", "task_id": "assembly.02.build",
+                "attempt_id": "ATT-g4", "attempt_number": 1,
+                "worker_id": "worker-g4", "input_fingerprint": "sha256:input",
+            },
+        }
+
+    def test_unsupported_mate_is_rejected_before_com_start(self):
+        with tempfile.TemporaryDirectory() as root:
+            value = recipe(root)
+            value["mates"][0]["type"] = "tangent"
+            recipe_path = os.path.join(root, "recipe.json")
+            with open(recipe_path, "w", encoding="utf-8") as handle:
+                json.dump(value, handle)
+            output = os.path.join(root, "run-001", "assembly.SLDASM")
+            os.makedirs(os.path.dirname(output))
+            with self.assertRaises(AssemblyRecipeError) as caught:
+                solidworks_worker._validate_build_payload(
+                    self._payload(root, recipe_path, output)
+                )
+            self.assertEqual(caught.exception.code, "ASSEMBLY_MATE_TYPE_UNSUPPORTED")
+
+    def test_reserved_evidence_collision_rejected_before_com_start(self):
+        with tempfile.TemporaryDirectory() as root:
+            value = recipe(root)
+            recipe_path = os.path.join(root, "recipe.json")
+            with open(recipe_path, "w", encoding="utf-8") as handle:
+                json.dump(value, handle)
+            run_dir = os.path.join(root, "run-001")
+            os.makedirs(os.path.join(run_dir, "review"))
+            with open(os.path.join(run_dir, "review", "native_build.json"), "w") as handle:
+                handle.write("{}")
+            output = os.path.join(run_dir, "assembly.SLDASM")
+            with self.assertRaises(ValueError) as caught:
+                solidworks_worker._validate_build_payload(
+                    self._payload(root, recipe_path, output)
+                )
+            self.assertIn("reserved prior artifacts", str(caught.exception))
 
 
 class SavedAssemblyVerificationTests(unittest.TestCase):
