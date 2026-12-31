@@ -111,12 +111,12 @@ def _run_probe():
 
 
 def _run_assembly_recipe(payload):
+    recipe_path, output_path, roots, approval = _validate_build_payload(payload)
     if os.name != "nt":
         return "BLOCKED", {}, {
             "code": "SOLIDWORKS_WINDOWS_REQUIRED",
             "message": "SolidWorks COM execution is supported only on Windows",
         }
-    recipe_path, output_path, roots, approval = _validate_build_payload(payload)
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
