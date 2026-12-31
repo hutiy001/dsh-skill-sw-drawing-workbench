@@ -69,6 +69,10 @@ metadata:
   `part_intelligence.py export-step-plan --request-json export.json`
   `part_intelligence.py acceptance-evaluate --request-json evidence.json`
   `part_intelligence.py fmea-generate --request-json fmea.json`
+- Worker 进程通信必须使用版本化 JSON envelope（protocol_version、message_type、request_id、operation、timeout_ms、payload）；请求/响应最大 1 MiB，超时范围 1–600 秒，响应 request_id 必须与请求匹配，FAILED/BLOCKED 必须返回结构化 error。
+- Worker 协议响应校验只代表消息格式和关联性通过，不代表 CAD 操作成功；即使响应为 SUCCEEDED，也必须继续执行输出 Hash、几何断言、工程证据和独立验收。
+- 特征修改和 STEP 导出计划必须在执行前重新计算源文件 SHA-256，并确认源文件位于用户明确登记的模型库根目录；基线 Hash 不一致、源/输出路径越界、输出文件已存在或路径穿越一律失败关闭。
+- 参数修改的 expected_current 与 target 都必须落在批准的 min/max 范围内，单位必须显式且受支持；依赖 ID 必须是非空唯一字符串列表。
 - 所有 D3-D 规划输出都必须标记 PLAN_ONLY / MACHINE_VALIDATION_PENDING。离线测试不得声称 SolidWorks 2024 COM、特征重建、引用重绑定或 STEP 导出已在真机通过。正式安装后再执行机器验收。
 
 **本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。资产索引默认存放在当前 Windows 用户的 LOCALAPPDATA\SWWorkbench\state\workbench.sqlite3（可通过 DSH_SW_WORKBENCH_HOME 覆盖），与原始模型库分离。
