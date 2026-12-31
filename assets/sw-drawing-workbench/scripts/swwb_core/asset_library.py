@@ -122,6 +122,12 @@ class AssetLibrary:
         if lifecycle_status not in ASSET_STATES:
             raise WorkbenchError("ASSET_STATE_INVALID", "Unsupported asset lifecycle status",
                                  category=ErrorCategory.INPUT)
+        if lifecycle_status == "VERIFIED":
+            raise WorkbenchError(
+                "ASSET_VERIFICATION_REQUIRED",
+                "Assets cannot be registered as VERIFIED; use verify_asset with current evidence",
+                category=ErrorCategory.VALIDATION,
+            )
         now = utc_now()
         with self.store.transaction():
             self.store.connection.execute(
@@ -136,6 +142,64 @@ class AssetLibrary:
                 "EVT-" + uuid.uuid4().hex, "ASSET_REGISTERED", owner_project_id or "ASSET-LIBRARY",
                 None, actor, {"asset_id": asset_id, "scope": scope,
                               "lifecycle_status": lifecycle_status},
+            )
+        return self.store.get_row("assets", "asset_id", asset_id)
+
+    def verify_asset(self, asset_id, license_evidence_id, validation_evidence_ids,
+                     actor="asset-verifier"):
+        asset = self.store.get_row("assets", "asset_id", asset_id)
+        if not asset:
+            raise WorkbenchError("ASSET_NOT_FOUND", "Unknown logical asset: " + str(asset_id),
+                                 category=ErrorCategory.INPUT)
+        if not isinstance(validation_evidence_ids, list) or not validation_evidence_ids:
+            raise WorkbenchError("ASSET_VALIDATION_EVIDENCE_MISSING",
+                                 "At least one current PASS validation evidence is required",
+                                 category=ErrorCategory.VALIDATION)
+        license_evidence = self.store.get_row("evidence", "evidence_id", license_evidence_id)
+        if not license_evidence or license_evidence["check_id"] != "asset-license-review:" + asset_id:
+            raise WorkbenchError("ASSET_LICENSE_EVIDENCE_INVALID",
+                                 "A license review evidence record bound to this asset is required",
+                                 category=ErrorCategory.VALIDATION)
+        license_result = json.loads(license_evidence["result_json"])
+        if (license_evidence["status"] != "PASS"
+                or license_result.get("asset_id") != asset_id
+                or not license_result.get("license_ref")
+                or not license_result.get("derivatives_allowed")
+                or not self.evidence.is_eligible(
+                    license_evidence_id, license_evidence["project_id"],
+                    license_evidence["revision_id"])):
+            raise WorkbenchError(
+                "ASSET_LICENSE_EVIDENCE_INVALID",
+                "License evidence must be current PASS, identify this asset, provide license_ref, "
+                "and explicitly permit derivatives",
+                category=ErrorCategory.VALIDATION,
+            )
+        for evidence_id in validation_evidence_ids:
+            item = self.store.get_row("evidence", "evidence_id", evidence_id)
+            if (not item or item["status"] != "PASS"
+                    or not item["check_id"].startswith("asset-validation:")
+                    or json.loads(item["result_json"]).get("asset_id") != asset_id
+                    or not self.evidence.is_eligible(evidence_id, item["project_id"],
+                                                     item["revision_id"])):
+                raise WorkbenchError(
+                    "ASSET_VALIDATION_EVIDENCE_INVALID",
+                    "Every validation must be current PASS asset-validation evidence bound to this asset",
+                    category=ErrorCategory.VALIDATION,
+                    details={"evidence_id": evidence_id},
+                )
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "UPDATE assets SET lifecycle_status='VERIFIED',license_ref=?,updated_at=? "
+                "WHERE asset_id=?",
+                (license_result["license_ref"], now, asset_id),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_VERIFIED",
+                asset["owner_project_id"] or "ASSET-LIBRARY", None, actor,
+                {"asset_id": asset_id, "license_evidence_id": license_evidence_id,
+                 "validation_evidence_ids": validation_evidence_ids,
+                 "license_ref": license_result["license_ref"]},
             )
         return self.store.get_row("assets", "asset_id", asset_id)
 
@@ -175,7 +239,9 @@ class AssetLibrary:
                  json_dumps(manifest), fingerprint, "ACTIVE", now),
             )
             self.store.connection.execute(
-                "UPDATE assets SET current_revision_id=?,updated_at=? WHERE asset_id=?",
+                "UPDATE assets SET current_revision_id=?,"
+                "lifecycle_status=CASE WHEN lifecycle_status='VERIFIED' THEN 'UNVERIFIED' "
+                "ELSE lifecycle_status END,updated_at=? WHERE asset_id=?",
                 (asset_revision_id, now, asset_id),
             )
             self.store.emit_event(
@@ -200,6 +266,8 @@ class AssetLibrary:
         fmt = (file_format or SUPPORTED_FORMATS.get(ext) or ext.lstrip(".").upper())
         content_hash = _sha256_file(full_path)
         size = os.path.getsize(full_path)
+        asset = self.store.get_row("assets", "asset_id", revision["asset_id"])
+        file_status = "QUARANTINED" if asset["lifecycle_status"] == "QUARANTINED" else "ACTIVE"
         now = utc_now()
         with self.store.transaction():
             self.store.connection.execute(
@@ -207,7 +275,7 @@ class AssetLibrary:
                 "content_hash,size_bytes,status,metadata_json,created_at,updated_at) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 (file_id, asset_revision_id, fmt, str(file_role).upper(), full_path,
-                 content_hash, size, "ACTIVE", json_dumps(dict(metadata or {})), now, now),
+                 content_hash, size, file_status, json_dumps(dict(metadata or {})), now, now),
             )
             self.store.emit_event(
                 "EVT-" + uuid.uuid4().hex, "ASSET_PHYSICAL_FILE_REGISTERED",
@@ -561,7 +629,8 @@ class AssetLibrary:
             )
         return self.store.get_row("derivations", "derivation_id", derivation_id)
 
-    def add_usage(self, project_id, revision_id, asset_revision_id, usage_role="COMPONENT"):
+    def add_usage(self, project_id, revision_id, asset_revision_id, usage_role="COMPONENT",
+                  allow_unverified=False):
         project = self.store.get_row("projects", "project_id", project_id)
         revision = self.store.get_row("revisions", "revision_id", revision_id)
         asset_revision = self.store.get_row("asset_revisions", "asset_revision_id", asset_revision_id)
@@ -570,7 +639,8 @@ class AssetLibrary:
                                  "Project, project revision and asset revision must exist and match",
                                  category=ErrorCategory.VALIDATION)
         asset = self.store.get_row("assets", "asset_id", asset_revision["asset_id"])
-        if asset["lifecycle_status"] in {"QUARANTINED", "RESTRICTED", "DEPRECATED"}:
+        permitted_states = {"VERIFIED"} if not allow_unverified else {"VERIFIED", "UNVERIFIED"}
+        if asset["lifecycle_status"] not in permitted_states:
             raise WorkbenchError("ASSET_NOT_USABLE",
                                  "Asset lifecycle status prevents project use",
                                  category=ErrorCategory.VALIDATION,
