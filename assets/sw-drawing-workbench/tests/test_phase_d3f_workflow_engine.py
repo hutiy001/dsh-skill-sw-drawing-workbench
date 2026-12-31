@@ -158,6 +158,25 @@ class WorkflowImportTests(WorkflowEngineFixture):
             self.create_run(changed)
         self.assertEqual(caught.exception.code, "WORKFLOW_TASK_DEPENDENCY_CYCLE")
 
+    def test_only_plan_only_state_can_be_imported(self):
+        changed = make_plan()
+        changed["execution_state"] = "SUCCEEDED"
+        changed.pop("plan_fingerprint")
+        changed["plan_fingerprint"] = stable_fingerprint(changed)
+        with self.assertRaises(WorkflowError) as caught:
+            self.create_run(changed)
+        self.assertEqual(caught.exception.code, "WORKFLOW_PLAN_STATE_INVALID")
+
+    def test_cad_mutation_task_cannot_bypass_approval(self):
+        changed = make_plan()
+        changed["tasks"][0]["kind"] = "EXECUTE_FEATURE_GRAPH"
+        changed["tasks"][0]["approval_required"] = False
+        changed.pop("plan_fingerprint")
+        changed["plan_fingerprint"] = stable_fingerprint(changed)
+        with self.assertRaises(WorkflowError) as caught:
+            self.create_run(changed)
+        self.assertEqual(caught.exception.code, "WORKFLOW_MUTATION_APPROVAL_REQUIRED")
+
 
 class WorkflowExecutionTests(WorkflowEngineFixture):
     def test_approval_and_dependency_gates_control_claim_order(self):
@@ -185,6 +204,22 @@ class WorkflowExecutionTests(WorkflowEngineFixture):
             self.engine.complete_task(run["run_id"], claim["task_id"],
                                       claim["attempt_id"], "wrong-token", {}, "worker")
         self.assertEqual(caught.exception.code, "WORKFLOW_LEASE_TOKEN_INVALID")
+
+    def test_lease_can_be_renewed_with_current_fencing_token(self):
+        run = self.create_run()
+        self.approve(run["run_id"], "base.build")
+        claim = self.engine.claim_task(run["run_id"], "worker", lease_seconds=10)
+        renewed = self.engine.renew_lease(
+            run["run_id"], claim["task_id"], claim["attempt_id"],
+            claim["lease_token"], "worker", lease_seconds=60,
+        )
+        self.assertTrue(renewed["lease_renewed"])
+        self.assertGreater(renewed["lease_expires_at"], claim["lease_expires_at"])
+        result = self.engine.complete_task(
+            run["run_id"], claim["task_id"], claim["attempt_id"],
+            claim["lease_token"], {"hash": "sha256:ok"}, "worker",
+        )
+        self.assertEqual(result["tasks"][0]["state"], "SUCCEEDED")
 
     def test_successful_completion_is_idempotent_for_same_output(self):
         run = self.create_run()
