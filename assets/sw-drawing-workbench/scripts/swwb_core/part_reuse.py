@@ -6,6 +6,8 @@ parts as UNVERIFIED until independent engineering and license evidence is suppli
 """
 from __future__ import absolute_import
 
+import itertools
+import json
 import math
 import os
 import uuid
@@ -58,11 +60,18 @@ def _bbox_similarity(left, right):
 def _scale_hints(source_bbox, target_bbox):
     source = _normalize_bbox(source_bbox)
     target = _normalize_bbox(target_bbox)
-    ratios = [target[i] / source[i] for i in range(3)]
-    uniform = sum(ratios) / 3.0
-    spread = (max(ratios) - min(ratios)) / max(uniform, 1e-12)
+    # Find the target-axis permutation with the most uniform scale. This avoids
+    # presenting a false non-uniform warning merely because a part is rotated.
+    choices = []
+    for order in itertools.permutations(range(3)):
+        ratios = [target[order[i]] / source[i] for i in range(3)]
+        uniform = sum(ratios) / 3.0
+        spread = (max(ratios) - min(ratios)) / max(uniform, 1e-12)
+        choices.append((spread, order, ratios, uniform))
+    spread, order, ratios, uniform = min(choices, key=lambda item: item[0])
     return {
         "axis_scale_factors": ratios,
+        "target_axis_order": list(order),
         "uniform_scale_factor": uniform,
         "uniform_scale_deviation": spread,
         "uniform_scale_candidate": spread <= 0.02,
@@ -150,7 +159,7 @@ class PartReuseService:
         result = {}
         for row in rows:
             result[row["fingerprint_type"]] = {
-                "descriptor": __import__("json").loads(row["descriptor_json"]),
+                "descriptor": json.loads(row["descriptor_json"]),
                 "status": row["status"],
                 "confidence": float(row["confidence"]),
                 "source": row["source"],
