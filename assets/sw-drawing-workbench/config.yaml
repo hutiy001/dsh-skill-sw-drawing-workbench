@@ -159,6 +159,7 @@ step_geometry:
   max_bytes: 262144000
   worker_timeout_seconds: 120
   worker_process: true
+  worker_is_hardened_os_sandbox: false
   auto_open_in_solidworks: false
   auto_mark_asset_verified: false
   analysis_is_engineering_approval: false
