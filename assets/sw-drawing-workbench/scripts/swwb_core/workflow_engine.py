@@ -78,9 +78,18 @@ def _validate_plan(plan):
             _error("WORKFLOW_TASK_ID_INVALID", "Task IDs must be non-empty and unique")
         if not isinstance(item.get("kind"), str) or not item["kind"].strip():
             _error("WORKFLOW_TASK_KIND_REQUIRED", "Each task requires a kind")
-        if not isinstance(item.get("approval_required", False), bool):
+        if not isinstance(item.get("approval_required"), bool):
             _error("WORKFLOW_TASK_APPROVAL_INVALID",
                    "approval_required must be an explicit boolean")
+        mutation_kinds = {
+            "COPY_SOURCE_TO_PROJECT", "ADAPT_FEATURES", "EXECUTE_FEATURE_GRAPH",
+            "GENERATE_PARTFORGE_STEP", "CONVERT_TO_NATIVE_PART",
+            "REGISTER_ASSET_UNVERIFIED",
+        }
+        if item["kind"] in mutation_kinds and not item["approval_required"]:
+            _error("WORKFLOW_MUTATION_APPROVAL_REQUIRED",
+                   "CAD-affecting or asset-registration tasks must require approval",
+                   {"task_id": task_id, "kind": item["kind"]})
         deps = item.get("depends_on", [])
         if not isinstance(deps, list) or any(not isinstance(x, str) for x in deps):
             _error("WORKFLOW_TASK_DEPENDENCIES_INVALID", "Task depends_on must be a list of IDs")
