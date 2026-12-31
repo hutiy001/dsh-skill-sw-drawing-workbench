@@ -284,7 +284,13 @@ def write_evidence_report(path, report):
             os.fsync(handle.fileno())
         if os.path.exists(path):
             raise IOError("Refusing to overwrite existing geometry evidence report")
-        os.replace(temporary, path)
+        if os.name == "nt":
+            # Windows rename is atomic and fails when the destination exists.
+            os.rename(temporary, path)
+        else:
+            # POSIX hard-link creation is atomic and never replaces an existing file.
+            os.link(temporary, path)
+            os.remove(temporary)
     except Exception:
         try:
             if os.path.exists(temporary):
