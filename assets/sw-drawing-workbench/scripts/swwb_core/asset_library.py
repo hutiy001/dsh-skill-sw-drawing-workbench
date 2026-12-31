@@ -296,7 +296,7 @@ class AssetLibrary:
             "changed_files": changed,
         }
 
-    def preview_library_scan(self, root_id, exclude_dirs=None):
+    def preview_library_scan(self, root_id, exclude_dirs=None, persist=True):
         """Read-only scan preview: counts names/formats/bytes but creates no asset records."""
         row = self.store.get_row("library_roots", "root_id", root_id)
         if not row or not row["enabled"]:
@@ -309,6 +309,7 @@ class AssetLibrary:
         ))
         by_format = {}
         groups = set()
+        manifest_entries = []
         total_bytes = 0
         file_count = 0
         skipped_symlinks = 0
@@ -342,12 +343,23 @@ class AssetLibrary:
                             "PART" if fmt in {"SLDPRT", "STEP", "STL", "IGES", "PARASOLID", "3MF", "OBJ"} else
                             "REFERENCE")
                     groups.add((parent.casefold(), stem.casefold(), kind))
+                    manifest_entries.append({
+                        "relative_path": rel.casefold(),
+                        "format": fmt,
+                        "size_bytes": int(stat.st_size),
+                        "mtime_ns": getattr(stat, "st_mtime_ns",
+                                            int(stat.st_mtime * 1000000000)),
+                    })
                     by_format[fmt] = by_format.get(fmt, 0) + 1
                     total_bytes += int(stat.st_size)
                     file_count += 1
                 except OSError:
                     continue
+        manifest_entries.sort(key=lambda item: (item["relative_path"], item["format"]))
+        preview_id = "SCAN-" + uuid.uuid4().hex
         summary = {
+            "preview_id": preview_id,
+            "manifest_fingerprint": stable_fingerprint(manifest_entries),
             "root_id": root_id, "path": root, "scan_mode": row["scan_mode"],
             "file_count": file_count,
             "logical_asset_candidates": len(groups), "total_bytes": total_bytes,
@@ -355,29 +367,56 @@ class AssetLibrary:
             "skipped_symlinks": skipped_symlinks,
             "read_only": True, "requires_confirmation": True,
         }
-        now = utc_now()
-        with self.store.transaction():
-            self.store.connection.execute(
-                "INSERT INTO library_scan_runs(scan_id,root_id,status,summary_json,created_at) "
-                "VALUES(?,?,?,?,?)",
-                ("SCAN-" + uuid.uuid4().hex, root_id, "PREVIEWED",
-                 json_dumps(summary), now),
-            )
+        if persist:
+            now = utc_now()
+            with self.store.transaction():
+                self.store.connection.execute(
+                    "INSERT INTO library_scan_runs(scan_id,root_id,status,summary_json,created_at) "
+                    "VALUES(?,?,?,?,?)",
+                    (preview_id, root_id, "PREVIEWED", json_dumps(summary), now),
+                )
         return summary
 
-    def scan_library_root(self, root_id, confirm=False, actor="library-scanner",
-                          exclude_dirs=None, full=False):
+    def scan_library_root(self, root_id, confirm=False, preview_id=None,
+                          actor="library-scanner", exclude_dirs=None, full=False):
         """Index a registered root after explicit confirmation; source files stay untouched."""
         if confirm is not True:
             raise WorkbenchError("ASSET_SCAN_CONFIRMATION_REQUIRED",
                                  "A scan must be explicitly confirmed after preview",
                                  category=ErrorCategory.VALIDATION)
+        if not preview_id:
+            raise WorkbenchError("ASSET_SCAN_PREVIEW_REQUIRED",
+                                 "A scan requires the preview_id shown to the user",
+                                 category=ErrorCategory.VALIDATION)
+        preview_row = self.store.get_row("library_scan_runs", "scan_id", preview_id)
+        if (not preview_row or preview_row["root_id"] != root_id
+                or preview_row["status"] != "PREVIEWED"):
+            raise WorkbenchError("ASSET_SCAN_PREVIEW_INVALID",
+                                 "Preview token is unknown, belongs to another root, or was already used",
+                                 category=ErrorCategory.VALIDATION)
+        approved_preview = json.loads(preview_row["summary_json"])
         row = self.store.get_row("library_roots", "root_id", root_id)
         if not row or not row["enabled"]:
             raise WorkbenchError("ASSET_ROOT_NOT_ENABLED", "Library root is missing or disabled",
                                  category=ErrorCategory.VALIDATION)
         root = self.add_allowed_root(row["path"])
-        preview = self.preview_library_scan(root_id, exclude_dirs=exclude_dirs)
+        current_preview = self.preview_library_scan(
+            root_id, exclude_dirs=exclude_dirs, persist=False,
+        )
+        if current_preview["manifest_fingerprint"] != approved_preview.get("manifest_fingerprint"):
+            raise WorkbenchError(
+                "ASSET_SCAN_PREVIEW_STALE",
+                "The library changed after preview. Review the new preview before confirming.",
+                category=ErrorCategory.VALIDATION,
+                details={"previous_preview_id": preview_id,
+                         "new_preview": current_preview},
+            )
+        preview = approved_preview
+        with self.store.transaction():
+            self.store.connection.execute(
+                "UPDATE library_scan_runs SET status='COMPLETED' WHERE scan_id=? AND status='PREVIEWED'",
+                (preview_id,),
+            )
         force_hash = bool(full) or row["scan_mode"] == "FULL"
         excluded = set(_normal(x) for x in (
             exclude_dirs or [".git", ".svn", "__pycache__", "node_modules",
