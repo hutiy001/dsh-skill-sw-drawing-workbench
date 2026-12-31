@@ -4,6 +4,8 @@ import os
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 SCRIPTS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
 if SCRIPTS not in sys.path:
@@ -11,6 +13,7 @@ if SCRIPTS not in sys.path:
 
 from swwb_core.assembly_validation import AssemblyRecipeError, validate_assembly_recipe
 from swwb_core.design_workflow import DesignWorkflowError, DesignWorkflowPlanner
+import build_assembly
 
 
 def recipe(root):
@@ -127,6 +130,55 @@ class AssemblyRecipeValidationTests(unittest.TestCase):
             value["mates"][0]["value"] = -1
             with self.assertRaises(AssemblyRecipeError):
                 validate_assembly_recipe(value, [root], True)
+
+
+class SavedAssemblyVerificationTests(unittest.TestCase):
+    def _verify(self, fixed_name):
+        class Component:
+            def __init__(self, name, fixed):
+                self.Name2 = name
+                self.IsFixed = fixed
+
+        class Document:
+            def GetType(self):
+                return 2
+            def QueryInterface(self, interface):
+                return self
+
+        class SolidWorks:
+            def __init__(self):
+                self.doc = Document()
+                self.opened = []
+            def OpenDoc6(self, path, doc_type, options, config, errors, warnings):
+                self.opened.append(path)
+            @property
+            def IActiveDoc2(self):
+                return self.doc
+            def CloseDoc(self, title):
+                pass
+
+        components = [
+            Component("base-1", fixed_name == "base"),
+            Component("shaft-1", fixed_name == "shaft"),
+        ]
+        sw = SolidWorks()
+        with tempfile.TemporaryDirectory() as root:
+            target = os.path.join(root, "assembly.SLDASM")
+            with open(target, "wb") as handle:
+                handle.write(b"fake assembly bytes")
+            with mock.patch.object(build_assembly.N, "load_typelib",
+                                   return_value=SimpleNamespace(IAssemblyDoc=object())), \
+                 mock.patch.object(build_assembly.N, "components", return_value=components), \
+                 mock.patch.object(build_assembly.N, "doc_title", return_value="verify-copy"), \
+                 mock.patch.object(build_assembly, "count_mates", return_value=1):
+                return build_assembly.verify_saved(
+                    sw, target, 2, 1, lambda _message: None, "base"
+                )
+
+    def test_saved_reopen_requires_base_not_merely_any_component_fixed(self):
+        self.assertTrue(self._verify("base"))
+        self.assertFalse(self._verify("shaft"))
+        self.assertFalse(self._verify("none"))
 
 
 class AssemblyWorkflowPlanningTests(unittest.TestCase):
