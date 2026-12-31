@@ -1,0 +1,46 @@
+{
+  "$id": "swwb.asset-revision.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "asset_revision_id",
+    "asset_id",
+    "revision_number",
+    "manifest",
+    "content_fingerprint",
+    "status"
+  ],
+  "properties": {
+    "asset_revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "asset_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision_number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "parent_asset_revision_id": {
+      "type": "string"
+    },
+    "manifest": {
+      "type": "object"
+    },
+    "content_fingerprint": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "SUPERSEDED",
+        "STALE",
+        "QUARANTINED"
+      ]
+    }
+  }
+}
