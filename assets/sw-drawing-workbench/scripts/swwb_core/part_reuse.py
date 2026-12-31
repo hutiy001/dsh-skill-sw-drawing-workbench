@@ -292,43 +292,71 @@ class PartReuseService:
             raise WorkbenchError("GENERATED_PART_FILE_MISSING",
                                  "Generated CAD output does not exist",
                                  category=ErrorCategory.IO)
+        # Validate the destination before creating any database rows, avoiding orphan assets.
+        self.library._resolve_allowed_file(path)
         extension = os.path.splitext(path)[1].lower()
         if extension not in {".sldprt", ".step", ".stp"}:
             raise WorkbenchError("GENERATED_PART_FORMAT_UNSUPPORTED",
                                  "Generated part must be SLDPRT or STEP",
                                  category=ErrorCategory.INPUT)
+        if geometry_profile:
+            _normalize_bbox(geometry_profile.get("bbox_mm"))
+            for key in ("volume_mm3", "surface_area_mm2"):
+                _finite_positive(geometry_profile.get(key), key)
+            for key in ("solid_count", "face_count"):
+                if int(geometry_profile.get(key, 0)) <= 0:
+                    raise WorkbenchError("PART_PROFILE_INVALID", key + " must be positive",
+                                         category=ErrorCategory.INPUT)
+        if interface_profile is not None and not isinstance(
+                interface_profile.get("interfaces") if isinstance(interface_profile, dict) else None,
+                list):
+            raise WorkbenchError("PART_PROFILE_INVALID",
+                                 "interface_profile must contain an interfaces array",
+                                 category=ErrorCategory.INPUT)
         asset_id = "GEN-" + uuid.uuid4().hex[:20].upper()
         revision_id = asset_id + "-R001"
         file_id = "GENFILE-" + uuid.uuid4().hex[:20].upper()
         generation_manifest = dict(manifest)
+        source_revision_id = manifest.get("source_asset_revision_id")
+        generation_method = manifest.get("generation_method", "AI_FEATURE_GRAPH")
         generation_manifest.update({
             "manifest_schema": "swwb.generated-part.v1",
             "generation": {
-                "method": manifest.get("generation_method", "AI_FEATURE_GRAPH"),
+                "method": generation_method,
                 "created_at": utc_now(),
-                "source_asset_revision_id": manifest.get("source_asset_revision_id"),
+                "source_asset_revision_id": source_revision_id,
                 "parameters": dict(manifest.get("parameters") or {}),
             },
         })
-        asset = self.library.register_asset(
-            asset_id, name, category=category or "Unclassified", asset_type="PART",
-            scope="LIBRARY", lifecycle_status="UNVERIFIED",
-            provenance={"source": "AI_GENERATED", "generator": actor,
-                        "source_asset_revision_id": manifest.get("source_asset_revision_id")},
-            metadata={"generation_method": generation_manifest["generation"]["method"]},
-            actor=actor,
-        )
-        revision = self.library.create_asset_revision(
-            asset_id, revision_id, generation_manifest,
-            parent_asset_revision_id=manifest.get("source_asset_revision_id"),
-            actor=actor,
-        )
+        derivation = None
+        if source_revision_id:
+            derivation = self.library.plan_derivation(
+                "DER-" + uuid.uuid4().hex[:20].upper(),
+                source_revision_id, asset_id, revision_id, name,
+                operation_plan={
+                    "operation": "COPY_AND_MODIFY_GENERATED_PART",
+                    "generation_method": generation_method,
+                    "parameters": dict(manifest.get("parameters") or {}),
+                },
+                category=category or "Unclassified", actor=actor,
+            )
+            revision = self.store.get_row("asset_revisions", "asset_revision_id", revision_id)
+            asset = self.store.get_row("assets", "asset_id", asset_id)
+        else:
+            asset = self.library.register_asset(
+                asset_id, name, category=category or "Unclassified", asset_type="PART",
+                scope="LIBRARY", lifecycle_status="UNVERIFIED",
+                provenance={"source": "AI_GENERATED", "generator": actor},
+                metadata={"generation_method": generation_method}, actor=actor,
+            )
+            revision = self.library.create_asset_revision(
+                asset_id, revision_id, generation_manifest, actor=actor,
+            )
         physical = self.library.register_physical_file(
             file_id, revision_id, path,
             file_role="NATIVE" if extension == ".sldprt" else "NEUTRAL",
             file_format="SLDPRT" if extension == ".sldprt" else "STEP",
-            metadata={"origin": "AI_GENERATED", "generation_method":
-                      generation_manifest["generation"]["method"]},
+            metadata={"origin": "AI_GENERATED", "generation_method": generation_method},
             actor=actor,
         )
         fingerprints = []
@@ -350,6 +378,7 @@ class PartReuseService:
             "asset": asset,
             "revision": revision,
             "physical_file": physical,
+            "derivation": derivation,
             "fingerprint_ids": fingerprints,
             "lifecycle_status": "UNVERIFIED",
             "verification_required": True,
