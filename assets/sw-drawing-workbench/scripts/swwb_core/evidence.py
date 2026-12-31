@@ -56,18 +56,19 @@ class EvidenceBus:
                  subject_hash, revision["baseline_fingerprint"], status, producer, method,
                  tool_version, json_dumps(result), json_dumps(refs), now),
             )
+            dependencies = list(dict.fromkeys(refs + ([subject_artifact_id] if subject_artifact_id else [])))
+            for dependency_id in dependencies:
+                self.store.connection.execute(
+                    "INSERT INTO dependency_edges(upstream_id,downstream_id,relation,created_at) "
+                    "VALUES(?,?,?,?)",
+                    (dependency_id, evidence_id, "evidence_input", now),
+                )
             self.store.emit_event(
                 "EVT-" + uuid.uuid4().hex, "EVIDENCE_CREATED", project_id, revision_id,
                 actor, {"evidence_id": evidence_id, "check_id": check_id, "status": status,
-                        "subject_artifact_id": subject_artifact_id,
+                        "subject_artifact_id": subject_artifact_id, "input_refs": refs,
                         "baseline_fingerprint": revision["baseline_fingerprint"]},
             )
-        dependencies = list(refs)
-        if subject_artifact_id:
-            dependencies.append(subject_artifact_id)
-        self.graph.add_dependencies(evidence_id, []) if False else None
-        for dependency_id in dependencies:
-            self.graph.add_dependency(dependency_id, evidence_id)
         return self.store.get_row("evidence", "evidence_id", evidence_id)
 
     def is_eligible(self, evidence_id, project_id, revision_id):
@@ -86,6 +87,18 @@ class EvidenceBus:
             if not subject or subject["status"] != "ACTIVE":
                 return False
             if subject["content_hash"] != evidence["subject_artifact_hash"]:
+                return False
+        import json
+        for ref in json.loads(evidence["input_refs_json"]):
+            upstream_artifact = self.store.get_row("artifacts", "artifact_id", ref)
+            if upstream_artifact and upstream_artifact["status"] != "ACTIVE":
+                return False
+            upstream_evidence = self.store.get_row("evidence", "evidence_id", ref)
+            if upstream_evidence and (
+                upstream_evidence["status"] != "PASS"
+                or upstream_evidence["revision_id"] != revision_id
+                or upstream_evidence["baseline_fingerprint"] != revision["baseline_fingerprint"]
+            ):
                 return False
         return True
 
