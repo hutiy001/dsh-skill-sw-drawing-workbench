@@ -8,7 +8,10 @@ import json
 import os
 import sys
 
-from swwb_core import AssetLibrary, GeometryFingerprintService, PartReuseService, WorkbenchStore
+from swwb_core import (
+    AssetLibrary, GeometryFingerprintService, NativePartDerivationService,
+    PartForgeGenerationService, PartReuseService, WorkbenchStore,
+)
 from partforge_catalog import classify_part, load_catalog
 
 
@@ -41,6 +44,10 @@ def main(argv=None):
     classify.add_argument("--category", default="")
     classify.add_argument("--features-json")
     classify.add_argument("--limit", type=int, default=8)
+    derive = sub.add_parser("derive-native", help="Copy-on-write edit named driving dimensions in a verified SLDPRT")
+    derive.add_argument("--request-json", required=True)
+    forge = sub.add_parser("forge-native", help="Generate a PartForge archetype and convert it to native SLDPRT")
+    forge.add_argument("--request-json", required=True)
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("a command is required")
@@ -56,15 +63,36 @@ def main(argv=None):
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
     try:
-        if args.command == "index-geometry":
+        if args.command in ("index-geometry", "derive-native", "forge-native"):
             store = WorkbenchStore(os.path.abspath(args.db))
             try:
                 library = AssetLibrary(store)
-                service = GeometryFingerprintService(library)
-                formats = None if args.format == "BOTH" else [args.format]
-                result = service.index_pending(formats=formats, limit=args.limit)
+                if args.command == "index-geometry":
+                    service = GeometryFingerprintService(library)
+                    formats = None if args.format == "BOTH" else [args.format]
+                    result = service.index_pending(formats=formats, limit=args.limit)
+                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    return 0 if result["skipped"] == 0 else 2
+                with open(args.request_json, "r", encoding="utf-8") as handle:
+                    request = json.load(handle)
+                reuse = PartReuseService(library)
+                if args.command == "derive-native":
+                    service = NativePartDerivationService(library, reuse)
+                    result = service.execute(
+                        request["source_asset_revision_id"], request["source_file_id"],
+                        request["output_dir"], request["output_name"],
+                        request["dimension_changes"],
+                    )
+                else:
+                    service = PartForgeGenerationService(library, reuse)
+                    result = service.generate(
+                        request["archetype"], spec=request.get("spec", ""),
+                        parameters=request.get("parameters"), name=request.get("name"),
+                        category=request.get("category", "Unclassified"),
+                        output_dir=request["output_dir"],
+                    )
                 print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
-                return 0 if result["skipped"] == 0 else 2
+                return 0
             finally:
                 store.close()
         with open(args.target_json, "r", encoding="utf-8") as handle:
