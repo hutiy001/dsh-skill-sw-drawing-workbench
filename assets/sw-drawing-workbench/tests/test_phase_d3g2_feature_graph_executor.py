@@ -339,6 +339,28 @@ class GeometryAcceptanceTests(unittest.TestCase):
             with self.assertRaises(IOError):
                 write_evidence_report(path, {"status": "FAIL"})
 
+    def test_native_inspector_does_not_claim_partial_bbox_or_unknown_solid_state(self):
+        class Body:
+            def GetVolume(self):
+                return 0.000008
+            def GetBodyBox(self):
+                return [0, 0, 0, 0.04, 0.02, 0.01]
+        class Doc:
+            pass
+        class FakeNative:
+            @staticmethod
+            def _bodies(doc):
+                return [Body()]
+            @staticmethod
+            def _faces(body):
+                return iter([])
+            @staticmethod
+            def _walk_features(doc):
+                return []
+        metrics = inspect_native_part(Doc(), FakeNative)
+        self.assertIsNone(metrics["solid_body_count"])
+        self.assertIsNone(metrics["bounding_box_mm"])
+
     def test_native_inspector_converts_body_volume_and_bbox_units(self):
         class Face:
             pass
