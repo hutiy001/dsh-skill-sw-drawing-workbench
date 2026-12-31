@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 from urllib.parse import urlsplit
@@ -292,11 +293,19 @@ class CatalogSearchService:
                                      category=ErrorCategory.INPUT)
             self.store.connection.execute(
                 "UPDATE online_model_candidates SET license_state=?,license_summary=?,"
-                "license_evidence_ref=?,review_status=?,updated_at=? WHERE candidate_id=?",
-                (license_state, summary, evidence_ref,
+                "license_evidence_ref=?,license_reviewer=?,review_status=?,updated_at=? "
+                "WHERE candidate_id=?",
+                (license_state, summary, evidence_ref, reviewer,
                  "LICENSE_APPROVED" if license_state == "ALLOWED_FOR_LOCAL_CAD"
                  else ("REJECTED" if license_state == "RESTRICTED" else "REVIEW_REQUIRED"),
                  now, candidate_id),
+            )
+            self.store.connection.execute(
+                "INSERT INTO online_model_license_reviews("
+                "review_id,candidate_id,license_state,evidence_ref,reviewer,summary,created_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                ("LICREV-" + uuid.uuid4().hex.upper(), candidate_id, license_state,
+                 evidence_ref, reviewer, summary, now),
             )
         return dict(self.store.connection.execute(
             "SELECT * FROM online_model_candidates WHERE candidate_id=?", (candidate_id,)
