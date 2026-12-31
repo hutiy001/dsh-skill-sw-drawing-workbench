@@ -89,6 +89,7 @@ class WorkbenchStore:
                     tool_version TEXT NOT NULL,
                     result_json TEXT NOT NULL,
                     input_refs_json TEXT NOT NULL,
+                    input_fingerprints_json TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL,
                     stale_reason TEXT
                 );
