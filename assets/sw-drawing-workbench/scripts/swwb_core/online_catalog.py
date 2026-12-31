@@ -79,6 +79,9 @@ class CatalogCandidate:
     candidate_id: str = ""
 
     def normalize(self):
+        if not isinstance(self.provider_id, str) or not self.provider_id.strip():
+            raise WorkbenchError("CATALOG_PROVIDER_ID_INVALID", "provider_id is required",
+                                 category=ErrorCategory.INPUT)
         if self.source_tier not in SOURCE_TIERS:
             raise WorkbenchError("CATALOG_SOURCE_TIER_INVALID",
                                  "Unknown catalog source tier: " + str(self.source_tier),
