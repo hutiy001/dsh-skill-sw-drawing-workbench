@@ -87,6 +87,13 @@ def main(argv=None):
     wf_claim.add_argument("--run-id", required=True)
     wf_claim.add_argument("--worker-id", required=True)
     wf_claim.add_argument("--lease-seconds", type=int, default=300)
+    wf_heartbeat = workflow_actions.add_parser("heartbeat", help="Renew a currently valid worker lease")
+    wf_heartbeat.add_argument("--run-id", required=True)
+    wf_heartbeat.add_argument("--task-id", required=True)
+    wf_heartbeat.add_argument("--attempt-id", required=True)
+    wf_heartbeat.add_argument("--lease-token", required=True)
+    wf_heartbeat.add_argument("--actor", required=True)
+    wf_heartbeat.add_argument("--lease-seconds", type=int, default=300)
     wf_complete = workflow_actions.add_parser("complete", help="Record a known successful task result")
     for item in (wf_complete,):
         item.add_argument("--run-id", required=True)
@@ -159,6 +166,11 @@ def main(argv=None):
                     )
                 elif args.workflow_action == "claim":
                     result = engine.claim_task(args.run_id, args.worker_id, args.lease_seconds)
+                elif args.workflow_action == "heartbeat":
+                    result = engine.renew_lease(
+                        args.run_id, args.task_id, args.attempt_id,
+                        args.lease_token, args.actor, args.lease_seconds,
+                    )
                 elif args.workflow_action == "complete":
                     with open(args.output_json, "r", encoding="utf-8") as handle:
                         output = json.load(handle)
