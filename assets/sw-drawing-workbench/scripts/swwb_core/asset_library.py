@@ -91,6 +91,20 @@ class AssetLibrary:
         if not os.path.isdir(canonical):
             raise WorkbenchError("ASSET_ROOT_MISSING", "Allowed asset root does not exist",
                                  category=ErrorCategory.IO, details={"root": canonical})
+        database_parent = os.path.realpath(os.path.dirname(self.store.db_path))
+        try:
+            database_overlap = os.path.commonpath([canonical, database_parent]) in {
+                canonical, database_parent
+            }
+        except ValueError:
+            database_overlap = False
+        if database_overlap:
+            raise WorkbenchError(
+                "ASSET_ROOT_CONTAINS_WORKBENCH_STATE",
+                "Choose a model library folder separate from the workbench database directory",
+                category=ErrorCategory.SECURITY,
+                details={"requested_path": canonical, "database_parent": database_parent},
+            )
         for existing in self.list_library_roots(include_disabled=True):
             existing_path = os.path.realpath(os.path.abspath(existing["path"]))
             try:
@@ -170,6 +184,20 @@ class AssetLibrary:
         if not os.path.isdir(canonical):
             raise WorkbenchError("ASSET_ROOT_MISSING", "New library root does not exist",
                                  category=ErrorCategory.IO, details={"root": canonical})
+        database_parent = os.path.realpath(os.path.dirname(self.store.db_path))
+        try:
+            database_overlap = os.path.commonpath([canonical, database_parent]) in {
+                canonical, database_parent
+            }
+        except ValueError:
+            database_overlap = False
+        if database_overlap:
+            raise WorkbenchError(
+                "ASSET_ROOT_CONTAINS_WORKBENCH_STATE",
+                "Choose a model library folder separate from the workbench database directory",
+                category=ErrorCategory.SECURITY,
+                details={"requested_path": canonical, "database_parent": database_parent},
+            )
         for existing in self.list_library_roots(include_disabled=True):
             if existing["root_id"] == root_id:
                 continue
