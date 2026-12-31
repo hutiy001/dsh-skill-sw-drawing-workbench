@@ -40,16 +40,19 @@ metadata:
 > ```bash
 > PY="${DSH_SW_PYTHON:-python}"
 > T="${SKILL_ROOT:-<插件资源目录>}"
-> $PY $T/scripts/asset_library.py db-info
+> $PY $T/scripts/asset_library.py setup-status
+> # 若 first_run_required=true，先询问用户模型库实际目录；用户提供后再登记：
 > $PY $T/scripts/asset_library.py root-add --path "<用户提供的模型库目录>"
 > $PY $T/scripts/asset_library.py root-list
 > # 模型库整体移动后，更新根目录路径并保留逻辑资产 ID：
 > $PY $T/scripts/asset_library.py root-move --root-id "<ROOT-ID>" --path "<新的模型库目录>"
 > $PY $T/scripts/asset_library.py scan-preview --root-id "<ROOT-ID>"
-> # 展示预览并取得用户确认后才执行：
-> $PY $T/scripts/asset_library.py scan --root-id "<ROOT-ID>" --confirm
+> # 必须向用户展示预览中的文件数、格式、容量和 preview_id。
+> # 取得用户对这次预览的明确确认后，原样传递 preview_id：
+> $PY $T/scripts/asset_library.py scan --root-id "<ROOT-ID>" --preview-id "<PREVIEW-ID>" --confirm
+> # 若提示 ASSET_SCAN_PREVIEW_STALE，重新展示返回的新预览并再次取得确认；旧 token 不可复用。
 > # 需要全量重新计算文件 Hash 时：
-> $PY $T/scripts/asset_library.py scan --root-id "<ROOT-ID>" --confirm --full
+> $PY $T/scripts/asset_library.py scan --root-id "<ROOT-ID>" --preview-id "<PREVIEW-ID>" --confirm --full
 > ```
 >
 > **DSH 模型调用策略（一律用当前会话选定的模型，2026-12-01 用户拍板）**：
