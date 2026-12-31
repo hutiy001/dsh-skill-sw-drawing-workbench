@@ -31,7 +31,20 @@ class ArtifactRegistry:
             raise WorkbenchError("ARTIFACT_REVISION_INVALID",
                                  "Artifact revision does not belong to project",
                                  category=ErrorCategory.VALIDATION)
-        full_path = os.path.abspath(path)
+        project = self.store.get_row("projects", "project_id", project_id)
+        workspace_root = os.path.realpath(project["workspace_root"])
+        full_path = os.path.realpath(os.path.abspath(path))
+        try:
+            inside_workspace = os.path.commonpath([workspace_root, full_path]) == workspace_root
+        except ValueError:
+            inside_workspace = False
+        if not inside_workspace:
+            raise WorkbenchError(
+                "ARTIFACT_PATH_FORBIDDEN",
+                "Artifact path must remain inside the project workspace",
+                category=ErrorCategory.SECURITY,
+                details={"workspace_root": workspace_root, "path": full_path},
+            )
         if not os.path.isfile(full_path):
             raise WorkbenchError("ARTIFACT_FILE_MISSING", "Artifact file does not exist: " + full_path,
                                  category=ErrorCategory.IO)
