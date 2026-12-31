@@ -121,8 +121,17 @@ class WorkflowImportTests(WorkflowEngineFixture):
         changed["tasks"][0]["title"] = "Changed title"
         changed.pop("plan_fingerprint")
         changed["plan_fingerprint"] = stable_fingerprint(changed)
+        from swwb_core.revisions import RevisionManager
+        revision = RevisionManager(self.store).create_revision(
+            "PROJECT-F",
+            {"design_workflow_plan_fingerprint": changed["plan_fingerprint"],
+             "design_input_fingerprint": changed["design_input_fingerprint"]},
+            "Changed plan baseline",
+        )
+        RevisionManager(self.store).freeze(revision["revision_id"])
         with self.assertRaises(WorkflowError) as caught:
-            self.create_run(changed)
+            self.engine.create_run(changed, "PROJECT-F", revision["revision_id"],
+                                   "test-author", "idem-1")
         self.assertEqual(caught.exception.code, "WORKFLOW_IDEMPOTENCY_CONFLICT")
 
     def test_plan_tampering_is_rejected(self):
