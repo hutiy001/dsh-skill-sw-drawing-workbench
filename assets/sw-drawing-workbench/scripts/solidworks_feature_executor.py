@@ -93,6 +93,16 @@ def _create_sketch(doc, node):
                 "SOLIDWORKS_SKETCH_ENTITY_CREATE_FAILED",
                 "SolidWorks returned no sketch entity", node_id)
         manager.InsertSketch(True)
+        sketch_feature = doc.FeatureByPositionReverse(0)
+        if sketch_feature is None:
+            raise NativeFeatureExecutionError(
+                "SOLIDWORKS_SKETCH_FEATURE_MISSING",
+                "Sketch was created but no sketch feature was found", node_id)
+        try:
+            sketch_feature.Name = node_id
+        except Exception as exc:
+            raise NativeFeatureExecutionError(
+                "SOLIDWORKS_SKETCH_RENAME_FAILED", str(exc), node_id)
     except NativeFeatureExecutionError:
         try:
             manager.InsertSketch(True)
@@ -111,7 +121,7 @@ def _create_sketch(doc, node):
             "status": "SUCCEEDED"}
 
 
-def _create_feature(doc, node, operation):
+def _create_feature(doc, node, operation, profile_node_id):
     node_id = node["id"]
     depth = node["parameters"]["depth"]["value"]
     depth_m = _mm(depth)
@@ -120,6 +130,12 @@ def _create_feature(doc, node, operation):
             "FEATURE_GRAPH_DEPTH_INVALID", "Feature depth must be positive", node_id)
     try:
         doc.ClearSelection2(True)
+        selected = doc.Extension.SelectByID2(
+            profile_node_id, "SKETCH", 0.0, 0.0, 0.0, False, 0, None, 0)
+        if not selected:
+            raise NativeFeatureExecutionError(
+                "SOLIDWORKS_SKETCH_SELECT_FAILED",
+                "Could not select sketch feature: " + profile_node_id, node_id)
         if operation == "extrude":
             feature = doc.FeatureManager.FeatureExtrusion2(
                 True, False, False, 0, 0, depth_m, depth_m,
@@ -239,7 +255,10 @@ def execute_feature_graph(graph_path, output_path, part_template_path):
                     raise NativeFeatureExecutionError(
                         "FEATURE_GRAPH_SKETCH_NOT_CURRENT",
                         "Feature must consume its directly preceding sketch profile", node_id)
-                evidence.append(_create_feature(doc, node, operation))
+                profile_node_id = next(
+                    dep for dep in node["depends_on"]
+                    if nodes[dep]["operation"] == "sketch_profile")
+                evidence.append(_create_feature(doc, node, operation, profile_node_id))
                 pending_sketch = None
         _check_rebuild(doc, "final")
         if not sw_native.save_as(doc, output_path):
@@ -276,4 +295,11 @@ def execute_feature_graph(graph_path, output_path, part_template_path):
                 sw.CloseDoc(created_title)
             except Exception:
                 pass
+        # output_path was verified absent before document creation, so any
+        # partial file here belongs to this failed attempt.
+        try:
+            if os.path.isfile(output_path):
+                os.remove(output_path)
+        except OSError:
+            pass
         raise
