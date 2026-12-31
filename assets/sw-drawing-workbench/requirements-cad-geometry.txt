@@ -1,0 +1,7 @@
+# Optional geometry kernel only. Do NOT add this to mandatory workbench requirements.
+# CadQuery uses OCP (OpenCascade Python bindings) and is installed into a dedicated
+# Python environment. Verify the matching OCP wheel for the target interpreter.
+# Recommended installation:
+#   python -m pip install --upgrade pip
+#   python -m pip install -r requirements-cad-geometry.txt
+cadquery>=2.7,<3
