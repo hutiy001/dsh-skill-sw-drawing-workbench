@@ -23,4 +23,11 @@ __all__ = [
     "ModuleContext",
     "ModuleResult",
     "WorkbenchModule",
+    "WorkbenchStore",
+    "ProjectManager",
+    "RevisionManager",
+    "ArtifactRegistry",
+    "EvidenceBus",
+    "DependencyGraph",
+    "sha256_file",
 ]
