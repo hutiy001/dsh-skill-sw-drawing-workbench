@@ -15,6 +15,10 @@ from swwb_core.feature_graph import (
 )
 import solidworks_worker
 import solidworks_feature_executor as native_executor
+from swwb_core.geometry_validation import (
+    GeometryValidationError, inspect_native_part, validate_geometry_metrics,
+    write_evidence_report,
+)
 
 
 def valid_graph():
@@ -23,6 +27,17 @@ def valid_graph():
         "graph_id": "g2-fixture",
         "units": {"length": "mm", "angle": "rad"},
         "provenance": {"source": "unit-test", "revision": "fixture-1"},
+        "acceptance_criteria": {
+            "solid_body_count": 1,
+            "volume_mm3": {"min": 7999.0, "max": 8001.0},
+            "bounding_box_mm": {
+                "x": {"min": 39.9, "max": 40.1},
+                "y": {"min": 19.9, "max": 20.1},
+                "z": {"min": 9.9, "max": 10.1},
+            },
+            "face_count": 6,
+            "required_feature_names": ["base-profile", "base-extrude"],
+        },
         "nodes": [
             {
                 "id": "base-profile", "operation": "sketch_profile",
@@ -255,6 +270,92 @@ class NativeFeatureExecutorUnitTests(unittest.TestCase):
         self.assertEqual(self.doc.FeatureManager.calls[0][0], "cut")
         self.assertEqual(self.doc.Extension.selected[0][0], "profile-cut")
 
+class GeometryAcceptanceTests(unittest.TestCase):
+    def test_acceptance_criteria_are_normalized_into_graph_and_plan(self):
+        graph = valid_graph()
+        validated = FeatureGraphValidator().validate(graph)
+        self.assertEqual(validated["graph"]["acceptance_criteria"]["solid_body_count"], 1)
+        plan = FeatureGraphPlanner().plan(graph)
+        self.assertEqual(plan["acceptance_criteria"]["face_count"], 6)
+
+    def test_geometry_metrics_pass_within_all_expected_bounds(self):
+        criteria = valid_graph()["acceptance_criteria"]
+        metrics = {
+            "solid_body_count": 1, "volume_mm3": 8000.0,
+            "bounding_box_mm": {"x": 40.0, "y": 20.0, "z": 10.0},
+            "face_count": 6,
+            "feature_names": ["base-profile", "base-extrude"],
+        }
+        result = validate_geometry_metrics(criteria, metrics)
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(len(result["failures"]), 0)
+
+    def test_missing_required_metric_fails_closed(self):
+        result = validate_geometry_metrics(
+            {"volume_mm3": {"min": 1.0}},
+            {"solid_body_count": 1},
+        )
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["checks"][0]["status"], "UNAVAILABLE")
+
+    def test_out_of_range_bbox_and_missing_feature_fail(self):
+        criteria = {"bounding_box_mm": {
+            "x": {"min": 39, "max": 41},
+            "y": {"min": 19, "max": 21},
+            "z": {"min": 9, "max": 11},
+        }, "required_feature_names": ["boss-1"]}
+        metrics = {"bounding_box_mm": {"x": 42, "y": 20, "z": 10},
+                   "feature_names": []}
+        result = validate_geometry_metrics(criteria, metrics)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(len(result["failures"]), 2)
+
+    def test_invalid_criteria_rejected(self):
+        with self.assertRaises(GeometryValidationError):
+            validate_geometry_metrics(
+                {"bounding_box_mm": {"x": {"min": 1}, "y": {"min": 1}}},
+                {},
+            )
+
+    def test_evidence_report_is_atomic_and_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "part.validation.json")
+            result = write_evidence_report(path, {"status": "PASS"})
+            self.assertTrue(os.path.isfile(path))
+            self.assertTrue(result["sha256"].startswith("sha256:"))
+            with self.assertRaises(IOError):
+                write_evidence_report(path, {"status": "FAIL"})
+
+    def test_native_inspector_converts_body_volume_and_bbox_units(self):
+        class Face:
+            pass
+        class Body:
+            def GetVolume(self):
+                return 0.000008
+            def GetBodyBox(self):
+                return [0, 0, 0, 0.04, 0.02, 0.01]
+        class Feature:
+            Name = "base-extrude"
+        class Doc:
+            pass
+        class FakeNative:
+            @staticmethod
+            def _bodies(doc):
+                return [Body()]
+            @staticmethod
+            def _faces(body):
+                return iter([Face()] * 6)
+            @staticmethod
+            def _walk_features(doc):
+                return [("Boss", Feature(), None)]
+        metrics = inspect_native_part(Doc(), FakeNative)
+        self.assertEqual(metrics["solid_body_count"], 1)
+        self.assertEqual(metrics["face_count"], 6)
+        self.assertAlmostEqual(metrics["volume_mm3"], 8000.0)
+        self.assertAlmostEqual(metrics["bounding_box_mm"]["x"], 40.0)
+        self.assertIn("base-extrude", metrics["feature_names"])
+
+
 class FeatureGraphWorkerBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -283,6 +384,7 @@ class FeatureGraphWorkerBoundaryTests(unittest.TestCase):
     def test_valid_payload_is_accepted_and_windows_gate_is_explicit(self):
         validated = solidworks_worker._validate_feature_graph_payload(self.payload())
         self.assertEqual(os.path.normcase(validated[0]), os.path.normcase(os.path.realpath(self.graph_path)))
+        self.assertFalse(validated[-1])
         if os.name != "nt":
             status, result, error = solidworks_worker._run_feature_graph_part(self.payload())
             self.assertEqual(status, "BLOCKED")
@@ -351,6 +453,17 @@ class FeatureGraphWorkerBoundaryTests(unittest.TestCase):
             handle.write(b"do-not-overwrite")
         with self.assertRaises(ValueError):
             solidworks_worker._validate_feature_graph_payload(self.payload())
+
+    def test_g3_requires_acceptance_criteria_when_flagged(self):
+        graph = valid_graph()
+        graph.pop("acceptance_criteria")
+        with open(self.graph_path, "w", encoding="utf-8") as handle:
+            json.dump(graph, handle)
+        payload = self.payload()
+        payload["require_geometry_validation"] = True
+        with self.assertRaises(ValueError) as caught:
+            solidworks_worker._validate_feature_graph_payload(payload)
+        self.assertIn("acceptance_criteria", str(caught.exception))
 
     def test_rejects_missing_approval(self):
         payload = self.payload()
