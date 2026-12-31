@@ -76,7 +76,7 @@ class WorkerSupervisor(object):
             raise WorkerSupervisorError("WORKER_TIMEOUT_INVALID",
                                          "Worker runtime must be between 0 and 600 seconds")
         payload = (json.dumps(request, ensure_ascii=False, allow_nan=False,
-                              sort_keys=True, separators=(",", ":")) + "\\n").encode("utf-8")
+                              sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
         if len(payload) > MAX_MESSAGE_BYTES + 1:
             raise WorkerSupervisorError("WORKER_MESSAGE_TOO_LARGE",
                                          "Worker request exceeds the 1 MiB limit")
@@ -168,5 +168,5 @@ class WorkerSupervisor(object):
         raw, size = _read_bounded(handle, MAX_STDERR_BYTES)
         text = raw[:MAX_STDERR_BYTES].decode("utf-8", "replace")
         if size > MAX_STDERR_BYTES:
-            text += "\\n[stderr truncated]"
+            text += "\n[stderr truncated]"
         return text
