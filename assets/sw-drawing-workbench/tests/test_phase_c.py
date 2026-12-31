@@ -396,8 +396,16 @@ class PhaseCTests(unittest.TestCase):
         )
 
         with self.assertRaises(WorkbenchError):
-            self.library.scan_library_root(root["root_id"], confirm=False)
-        result = self.library.scan_library_root(root["root_id"], confirm=True)
+            self.library.scan_library_root(
+                root["root_id"], confirm=False, preview_id=preview["preview_id"],
+            )
+        result = self.library.scan_library_root(
+            root["root_id"], confirm=True, preview_id=preview["preview_id"],
+        )
+        with self.assertRaises(WorkbenchError):
+            self.library.scan_library_root(
+                root["root_id"], confirm=True, preview_id=preview["preview_id"],
+            )
         self.assertEqual(result["imported_assets"], 2)
         self.assertEqual(result["imported_files"], 3)
         self.assertFalse(result["source_files_modified"])
@@ -418,18 +426,55 @@ class PhaseCTests(unittest.TestCase):
 
         second = AssetLibrary(self.store)
         self.assertIn(os.path.realpath(library_root), second.allowed_roots)
-        incremental = second.scan_library_root(root["root_id"], confirm=True)
+        incremental_preview = second.preview_library_scan(root["root_id"])
+        incremental = second.scan_library_root(
+            root["root_id"], confirm=True, preview_id=incremental_preview["preview_id"],
+        )
         self.assertEqual(incremental["imported_assets"], 0)
         self.assertEqual(incremental["imported_files"], 0)
         self.assertEqual(incremental["unchanged_files"], 3)
 
         os.remove(neutral)
-        third = second.scan_library_root(root["root_id"], confirm=True)
+        third_preview = second.preview_library_scan(root["root_id"])
+        third = second.scan_library_root(
+            root["root_id"], confirm=True, preview_id=third_preview["preview_id"],
+        )
         self.assertEqual(third["missing_files"], 1)
         missing = self.store.connection.execute(
             "SELECT status FROM physical_files WHERE path=?", (neutral,)
         ).fetchone()
         self.assertEqual(missing["status"], "MISSING")
+
+    def test_scan_confirmation_is_bound_to_preview_manifest_and_preview_is_single_use(self):
+        library_root = os.path.join(self.root, "preview-bound-library")
+        os.makedirs(library_root)
+        part_path = os.path.join(library_root, "bracket.step")
+        with open(part_path, "wb") as handle:
+            handle.write(b"before")
+        root = self.library.register_library_root(library_root)
+        preview = self.library.preview_library_scan(root["root_id"])
+        self.assertTrue(preview["preview_id"].startswith("SCAN-"))
+        with open(part_path, "wb") as handle:
+            handle.write(b"after!")
+        with self.assertRaises(WorkbenchError) as caught:
+            self.library.scan_library_root(
+                root["root_id"], confirm=True, preview_id=preview["preview_id"],
+            )
+        self.assertEqual(caught.exception.code, "ASSET_SCAN_PREVIEW_STALE")
+        refreshed = caught.exception.details["new_preview"]
+        self.assertNotEqual(refreshed["preview_id"], preview["preview_id"])
+        self.assertEqual(
+            self.store.get_row("library_scan_runs", "scan_id", preview["preview_id"])["status"],
+            "PREVIEWED",
+        )
+        result = self.library.scan_library_root(
+            root["root_id"], confirm=True, preview_id=refreshed["preview_id"],
+        )
+        self.assertEqual(result["imported_files"], 1)
+        with self.assertRaises(WorkbenchError):
+            self.library.scan_library_root(
+                root["root_id"], confirm=True, preview_id=refreshed["preview_id"],
+            )
 
     def test_full_scan_detects_content_change_even_when_size_and_mtime_are_preserved(self):
         library_root = os.path.join(self.root, "full-scan-library")
@@ -438,7 +483,10 @@ class PhaseCTests(unittest.TestCase):
         with open(part_path, "wb") as handle:
             handle.write(b"AAAA")
         root = self.library.register_library_root(library_root, scan_mode="FULL")
-        first = self.library.scan_library_root(root["root_id"], confirm=True)
+        first_preview = self.library.preview_library_scan(root["root_id"])
+        first = self.library.scan_library_root(
+            root["root_id"], confirm=True, preview_id=first_preview["preview_id"],
+        )
         self.assertEqual(first["imported_files"], 1)
         file_row = self.store.connection.execute(
             "SELECT * FROM physical_files WHERE path=?", (part_path,)
@@ -447,7 +495,10 @@ class PhaseCTests(unittest.TestCase):
         with open(part_path, "wb") as handle:
             handle.write(b"BBBB")
         os.utime(part_path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
-        second = self.library.scan_library_root(root["root_id"], confirm=True)
+        second_preview = self.library.preview_library_scan(root["root_id"])
+        second = self.library.scan_library_root(
+            root["root_id"], confirm=True, preview_id=second_preview["preview_id"],
+        )
         self.assertEqual(second["changed_files"], 1)
         updated = self.store.get_row("physical_files", "file_id", file_row["file_id"])
         self.assertEqual(updated["status"], "STALE")
@@ -461,7 +512,10 @@ class PhaseCTests(unittest.TestCase):
         with open(part_path, "wb") as handle:
             handle.write(b"bracket-native")
         root = self.library.register_library_root(original)
-        self.library.scan_library_root(root["root_id"], confirm=True)
+        initial_preview = self.library.preview_library_scan(root["root_id"])
+        self.library.scan_library_root(
+            root["root_id"], confirm=True, preview_id=initial_preview["preview_id"],
+        )
         file_row = self.store.connection.execute(
             "SELECT * FROM physical_files WHERE path=?", (part_path,)
         ).fetchone()
