@@ -259,6 +259,7 @@ class AssetLibrary:
         unchanged_files = 0
         changed_files = 0
         missing_files = 0
+        reappeared_files = 0
         for key, group in groups.items():
             group_key = "|".join((root_id, key[0], key[1], key[2]))
             asset_id = "LIB-" + uuid.uuid5(uuid.NAMESPACE_URL, group_key).hex[:20].upper()
@@ -296,23 +297,35 @@ class AssetLibrary:
                     old_meta = json.loads(existing["metadata_json"])
                     same_stat = (old_meta.get("size_bytes") == item["size_bytes"]
                                  and old_meta.get("mtime_ns") == item["mtime_ns"])
-                    if same_stat and existing["status"] in {"ACTIVE", "QUARANTINED"}:
+                    if same_stat and existing["status"] in {"ACTIVE", "QUARANTINED", "STALE"}:
                         unchanged_files += 1
                         continue
                     observed_hash = _sha256_file(item["path"])
+                    metadata = {"source_root_id": root_id,
+                                "relative_path": item["relative_path"],
+                                "size_bytes": item["size_bytes"],
+                                "mtime_ns": item["mtime_ns"]}
                     if observed_hash == existing["content_hash"]:
+                        was_missing = existing["status"] == "MISSING"
                         with self.store.transaction():
                             self.store.connection.execute(
-                                "UPDATE physical_files SET metadata_json=?,updated_at=? WHERE file_id=?",
-                                (json_dumps({"source_root_id": root_id,
-                                             "relative_path": item["relative_path"],
-                                             "size_bytes": item["size_bytes"],
-                                             "mtime_ns": item["mtime_ns"]}),
-                                 utc_now(), existing["file_id"]),
+                                "UPDATE physical_files SET status=CASE WHEN status='MISSING' "
+                                "THEN 'QUARANTINED' ELSE status END,metadata_json=?,updated_at=? "
+                                "WHERE file_id=?",
+                                (json_dumps(metadata), utc_now(), existing["file_id"]),
                             )
+                        if was_missing:
+                            # Reappearance does not reactivate a previously stale revision.
+                            reappeared_files += 1
                         unchanged_files += 1
                     else:
                         self.refresh_physical_file(existing["file_id"], actor=actor)
+                        metadata["observed_hash_pending_review"] = observed_hash
+                        with self.store.transaction():
+                            self.store.connection.execute(
+                                "UPDATE physical_files SET metadata_json=?,updated_at=? WHERE file_id=?",
+                                (json_dumps(metadata), utc_now(), existing["file_id"]),
+                            )
                         changed_files += 1
                     continue
                 file_id = "LIBFILE-" + uuid.uuid5(
@@ -362,8 +375,9 @@ class AssetLibrary:
             "root_id": root_id, "path": root, "preview": preview,
             "imported_assets": imported_assets, "imported_files": imported_files,
             "unchanged_files": unchanged_files, "changed_files": changed_files,
-            "missing_files": missing_files, "logical_asset_groups": len(groups),
-            "status": "completed_with_warnings" if changed_files or missing_files else "completed",
+            "missing_files": missing_files, "reappeared_files": reappeared_files,
+            "logical_asset_groups": len(groups),
+            "status": "completed_with_warnings" if changed_files or missing_files or reappeared_files else "completed",
             "source_files_modified": False,
         }
         now = utc_now()
