@@ -254,6 +254,7 @@ def main(argv=None):
                         "lease_token": args.lease_token,
                         "lease_expires_at": attempt["lease_expires_at"],
                         "input_fingerprint": attempt["input_fingerprint"],
+                        "worker_id": attempt["worker_id"],
                     }
                     scripts_dir = os.path.dirname(os.path.abspath(__file__))
                     supervisor = WorkerSupervisor(
@@ -268,7 +269,10 @@ def main(argv=None):
                         return 2
                     workflow = result.get("workflow") or {}
                     states = [item.get("state") for item in workflow.get("tasks", [])]
-                    return 0 if result.get("transport_state") == "COMPLETED" and "FAILED_FINAL" not in states else 1
+                    response_status = (result.get("response") or {}).get("status")
+                    return 0 if (result.get("transport_state") == "COMPLETED"
+                                  and response_status == "SUCCEEDED"
+                                  and "SUCCEEDED" in states) else 1
                 else:
                     result = engine.list_events(args.run_id, args.after_sequence)
                 _write_json(result)
