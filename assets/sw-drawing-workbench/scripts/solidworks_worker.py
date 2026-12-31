@@ -198,6 +198,12 @@ def _run_feature_graph_part(payload):
         with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(captured):
             result = solidworks_feature_executor.execute_feature_graph(
                 graph_path, output_path, template_path,
+                execution_context={
+                    "approval_ref": approval["approval_ref"],
+                    "reviewer": approval["reviewer"],
+                    "plan_fingerprint": approval["plan_fingerprint"],
+                    "workflow_context": context,
+                },
             )
         artifact = result.get("artifact") or {}
         if (result.get("execution_state") != "SUCCEEDED"
