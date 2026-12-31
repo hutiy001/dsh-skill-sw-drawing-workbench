@@ -7,7 +7,7 @@ allowed-tools: Read, Write, Edit, ops_bash
 triggers: ["用 SolidWorks 2024 生成装配体", "根据这段设计方案自动装配", "文字生成 SW 装配体图纸", "SW2024 自动装配", "SolidWorks 装配体自动化", "检查是不是真装配体"]
 metadata:
   workbench_name: "SW工作台"
-  version: "1.8.3.8"
+  version: "2.0.1"
   solidworks_version: "2024"
   execution_path: "native comtypes (no VBA)"
   builder: "scripts/build_assembly.py"
