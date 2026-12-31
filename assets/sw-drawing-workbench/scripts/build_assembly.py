@@ -317,7 +317,8 @@ def count_mates(doc) -> int:
     return n
 
 
-def verify_saved(sw, path, expect_components, expect_mates, log) -> bool:
+def verify_saved(sw, path, expect_components, expect_mates, log,
+                 expect_base_label=None) -> bool:
     """**回读落盘文件**核对组件数与配合数，返回是否一致。
 
     ★ 这道门禁专治「日志说存好了、磁盘上是旧内容」（api_quirks §23）：
@@ -645,7 +646,7 @@ def run(recipe_path, out_override, log_dir, template, freeze_override,
     verified = False
     if saved:
         try:
-            verified = verify_saved(sw, out_path, len(placements), mate_ok, log)
+            verified = verify_saved(sw, out_path, len(placements), mate_ok, log, base_label)
         except Exception as exc:
             log("SAVED_VERIFY_FAILED %s" % exc)
         if not verified:
