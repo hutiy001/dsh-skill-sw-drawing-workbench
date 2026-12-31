@@ -11,6 +11,9 @@ import sys
 from swwb_core import (
     AssetLibrary, GeometryFingerprintService, NativePartDerivationService,
     PartForgeGenerationService, PartReuseService, WorkbenchStore,
+    FeatureGraphValidator, FeatureGraphPlanner, FeatureGraphSerializer,
+    FeatureEditPlanner, NativeStepExportService,
+    EngineeringAcceptanceService, generate_fmea,
 )
 from partforge_catalog import classify_part, load_catalog
 
@@ -48,6 +51,17 @@ def main(argv=None):
     derive.add_argument("--request-json", required=True)
     forge = sub.add_parser("forge-native", help="Generate a PartForge archetype and convert it to native SLDPRT")
     forge.add_argument("--request-json", required=True)
+    graph_cmd = sub.add_parser("feature-graph", help="Validate or plan a versioned Feature Graph")
+    graph_cmd.add_argument("action", choices=["validate", "plan"])
+    graph_cmd.add_argument("--request-json", required=True)
+    edit_plan = sub.add_parser("edit-features-plan", help="Create a guarded plan for native feature edits (no COM execution)")
+    edit_plan.add_argument("--request-json", required=True)
+    step_plan = sub.add_parser("export-step-plan", help="Create a guarded native STEP export plan (no COM execution)")
+    step_plan.add_argument("--request-json", required=True)
+    acceptance = sub.add_parser("acceptance-evaluate", help="Evaluate engineering evidence completeness")
+    acceptance.add_argument("--request-json", required=True)
+    fmea = sub.add_parser("fmea-generate", help="Generate an FMEA worksheet from a Feature Graph")
+    fmea.add_argument("--request-json", required=True)
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("a command is required")
@@ -63,7 +77,34 @@ def main(argv=None):
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
     try:
-        if args.command in ("index-geometry", "derive-native", "forge-native"):
+        if args.command == "feature-graph":
+            with open(args.request_json, "r", encoding="utf-8") as handle:
+                request = json.load(handle)
+            graph = request.get("graph", request) if isinstance(request, dict) else request
+            if args.action == "validate":
+                result = FeatureGraphValidator().validate(graph)
+            else:
+                result = FeatureGraphPlanner().plan(graph, request.get("source_context", {}))
+            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            return 0
+        if args.command == "acceptance-evaluate":
+            with open(args.request_json, "r", encoding="utf-8") as handle:
+                request = json.load(handle)
+            result = EngineeringAcceptanceService().evaluate(
+                request["asset_context"], request.get("requirements", []),
+                request.get("evidence", []),
+                require_independent_reviewer=request.get("require_independent_reviewer", True),
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            return 0 if result["outcome"] == "ACCEPTED" else 2
+        if args.command == "fmea-generate":
+            with open(args.request_json, "r", encoding="utf-8") as handle:
+                request = json.load(handle)
+            result = generate_fmea(request["graph"], request.get("risk_inputs"))
+            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+            return 0
+        if args.command in ("index-geometry", "derive-native", "forge-native",
+                            "edit-features-plan", "export-step-plan"):
             store = WorkbenchStore(os.path.abspath(args.db))
             try:
                 library = AssetLibrary(store)
@@ -75,6 +116,14 @@ def main(argv=None):
                     return 0 if result["skipped"] == 0 else 2
                 with open(args.request_json, "r", encoding="utf-8") as handle:
                     request = json.load(handle)
+                if args.command == "edit-features-plan":
+                    result = FeatureEditPlanner().plan(request, library.allowed_roots)
+                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    return 0
+                if args.command == "export-step-plan":
+                    result = NativeStepExportService().plan(request, library.allowed_roots)
+                    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                    return 0
                 reuse = PartReuseService(library)
                 if args.command == "derive-native":
                     service = NativePartDerivationService(library, reuse)
