@@ -63,6 +63,12 @@ class AssetLibrary:
         for root in (allowed_roots or []):
             self.add_allowed_root(root)
         self.evidence = EvidenceBus(store)
+        # Registered roots persist in SQLite and are re-authorized on each process start.
+        for row in self.store.connection.execute(
+            "SELECT path FROM library_roots WHERE enabled=1 ORDER BY path"
+        ).fetchall():
+            if os.path.isdir(row["path"]):
+                self.add_allowed_root(row["path"])
 
     def add_allowed_root(self, root):
         if not isinstance(root, str) or not root.strip():
@@ -75,6 +81,305 @@ class AssetLibrary:
         if canonical not in self.allowed_roots:
             self.allowed_roots.append(canonical)
         return canonical
+
+    def register_library_root(self, path, label=None, scan_mode="INCREMENTAL"):
+        """Persist an explicitly user-selected model-library root; never scans it."""
+        canonical = self.add_allowed_root(path)
+        mode = str(scan_mode or "INCREMENTAL").upper()
+        if mode not in {"FULL", "INCREMENTAL"}:
+            raise WorkbenchError("ASSET_SCAN_MODE_INVALID",
+                                 "scan_mode must be FULL or INCREMENTAL",
+                                 category=ErrorCategory.INPUT)
+        root_id = "ROOT-" + uuid.uuid5(uuid.NAMESPACE_URL, canonical.casefold()).hex[:20].upper()
+        now = utc_now()
+        display = str(label or os.path.basename(canonical.rstrip(os.sep)) or canonical)
+        with self.store.transaction():
+            self.store.connection.execute(
+                "INSERT INTO library_roots(root_id,path,label,enabled,scan_mode,"
+                "last_scan_at,last_scan_summary_json,created_at,updated_at) "
+                "VALUES(?,?,?,1,?,NULL,'{}',?,?) "
+                "ON CONFLICT(path) DO UPDATE SET label=excluded.label,enabled=1,"
+                "scan_mode=excluded.scan_mode,updated_at=excluded.updated_at",
+                (root_id, canonical, display, mode, now, now),
+            )
+        row = self.store.connection.execute(
+            "SELECT * FROM library_roots WHERE path=?", (canonical,)
+        ).fetchone()
+        return dict(row)
+
+    def list_library_roots(self, include_disabled=True):
+        sql = "SELECT * FROM library_roots"
+        if not include_disabled:
+            sql += " WHERE enabled=1"
+        sql += " ORDER BY path"
+        return [dict(row) for row in self.store.connection.execute(sql).fetchall()]
+
+    def set_library_root_enabled(self, root_id, enabled=False):
+        row = self.store.get_row("library_roots", "root_id", root_id)
+        if not row:
+            raise WorkbenchError("ASSET_ROOT_NOT_REGISTERED", "Unknown library root",
+                                 category=ErrorCategory.INPUT)
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "UPDATE library_roots SET enabled=?,updated_at=? WHERE root_id=?",
+                (1 if enabled else 0, now, root_id),
+            )
+        if not enabled:
+            self.allowed_roots = [
+                root for root in self.allowed_roots
+                if os.path.normcase(root) != os.path.normcase(row["path"])
+            ]
+        elif os.path.isdir(row["path"]):
+            self.add_allowed_root(row["path"])
+        return self.store.get_row("library_roots", "root_id", root_id)
+
+    def preview_library_scan(self, root_id, exclude_dirs=None):
+        """Read-only scan preview: counts names/formats/bytes but creates no asset records."""
+        row = self.store.get_row("library_roots", "root_id", root_id)
+        if not row or not row["enabled"]:
+            raise WorkbenchError("ASSET_ROOT_NOT_ENABLED", "Library root is missing or disabled",
+                                 category=ErrorCategory.VALIDATION)
+        root = self.add_allowed_root(row["path"])
+        excluded = set(_normal(x) for x in (
+            exclude_dirs or [".git", ".svn", "__pycache__", "node_modules",
+                             "_archive", "_deprecated_fork", "quarantine", "state"]
+        ))
+        by_format = {}
+        groups = set()
+        total_bytes = 0
+        file_count = 0
+        skipped_symlinks = 0
+        for current, dirs, filenames in os.walk(root, topdown=True, followlinks=False):
+            safe_dirs = []
+            for name in dirs:
+                candidate = os.path.join(current, name)
+                if _normal(name) in excluded:
+                    continue
+                if os.path.islink(candidate):
+                    skipped_symlinks += 1
+                    continue
+                safe_dirs.append(name)
+            dirs[:] = safe_dirs
+            for filename in filenames:
+                full_path = os.path.join(current, filename)
+                if os.path.islink(full_path):
+                    skipped_symlinks += 1
+                    continue
+                ext = os.path.splitext(filename)[1].lower()
+                fmt = SUPPORTED_FORMATS.get(ext)
+                if not fmt:
+                    continue
+                try:
+                    stat = os.stat(full_path)
+                    rel = os.path.relpath(full_path, root).replace("\\", "/")
+                    parent, leaf = os.path.split(rel)
+                    stem = os.path.splitext(leaf)[0]
+                    kind = ("ASSEMBLY" if fmt == "SLDASM" else
+                            "DRAWING" if fmt in {"SLDDRW", "PDF", "DXF", "DWG"} else
+                            "PART" if fmt in {"SLDPRT", "STEP", "STL", "IGES", "PARASOLID", "3MF", "OBJ"} else
+                            "REFERENCE")
+                    groups.add((parent.casefold(), stem.casefold(), kind))
+                    by_format[fmt] = by_format.get(fmt, 0) + 1
+                    total_bytes += int(stat.st_size)
+                    file_count += 1
+                except OSError:
+                    continue
+        summary = {
+            "root_id": root_id, "path": root, "file_count": file_count,
+            "logical_asset_candidates": len(groups), "total_bytes": total_bytes,
+            "by_format": dict(sorted(by_format.items())),
+            "skipped_symlinks": skipped_symlinks,
+            "read_only": True, "requires_confirmation": True,
+        }
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "INSERT INTO library_scan_runs(scan_id,root_id,status,summary_json,created_at) "
+                "VALUES(?,?,?,?,?)",
+                ("SCAN-" + uuid.uuid4().hex, root_id, "PREVIEWED",
+                 json_dumps(summary), now),
+            )
+        return summary
+
+    def scan_library_root(self, root_id, confirm=False, actor="library-scanner",
+                          exclude_dirs=None):
+        """Index a registered root after explicit confirmation; source files stay untouched."""
+        if confirm is not True:
+            raise WorkbenchError("ASSET_SCAN_CONFIRMATION_REQUIRED",
+                                 "A scan must be explicitly confirmed after preview",
+                                 category=ErrorCategory.VALIDATION)
+        row = self.store.get_row("library_roots", "root_id", root_id)
+        if not row or not row["enabled"]:
+            raise WorkbenchError("ASSET_ROOT_NOT_ENABLED", "Library root is missing or disabled",
+                                 category=ErrorCategory.VALIDATION)
+        root = self.add_allowed_root(row["path"])
+        preview = self.preview_library_scan(root_id, exclude_dirs=exclude_dirs)
+        excluded = set(_normal(x) for x in (
+            exclude_dirs or [".git", ".svn", "__pycache__", "node_modules",
+                             "_archive", "_deprecated_fork", "quarantine", "state"]
+        ))
+        groups = {}
+        seen_paths = set()
+        for current, dirs, filenames in os.walk(root, topdown=True, followlinks=False):
+            dirs[:] = [
+                name for name in dirs
+                if _normal(name) not in excluded and not os.path.islink(os.path.join(current, name))
+            ]
+            for filename in filenames:
+                full_path = os.path.join(current, filename)
+                if os.path.islink(full_path):
+                    continue
+                ext = os.path.splitext(filename)[1].lower()
+                fmt = SUPPORTED_FORMATS.get(ext)
+                if not fmt:
+                    continue
+                try:
+                    full_path = self._resolve_allowed_file(full_path)
+                    stat = os.stat(full_path)
+                except (OSError, WorkbenchError):
+                    continue
+                rel = os.path.relpath(full_path, root).replace("\\", "/")
+                parent, leaf = os.path.split(rel)
+                stem = os.path.splitext(leaf)[0]
+                kind = ("ASSEMBLY" if fmt == "SLDASM" else
+                        "DRAWING" if fmt in {"SLDDRW", "PDF", "DXF", "DWG"} else
+                        "PART" if fmt in {"SLDPRT", "STEP", "STL", "IGES", "PARASOLID", "3MF", "OBJ"} else
+                        "REFERENCE")
+                key = (parent.casefold(), stem.casefold(), kind)
+                groups.setdefault(key, {"name": stem, "parent": parent, "kind": kind,
+                                        "files": []})["files"].append(
+                    {"path": full_path, "relative_path": rel, "format": fmt,
+                     "size_bytes": int(stat.st_size), "mtime_ns": getattr(stat, "st_mtime_ns",
+                                                                           int(stat.st_mtime * 1000000000))}
+                )
+                seen_paths.add(os.path.normcase(full_path))
+        imported_assets = 0
+        imported_files = 0
+        unchanged_files = 0
+        changed_files = 0
+        missing_files = 0
+        for key, group in groups.items():
+            group_key = "|".join((root_id, key[0], key[1], key[2]))
+            asset_id = "LIB-" + uuid.uuid5(uuid.NAMESPACE_URL, group_key).hex[:20].upper()
+            asset = self.store.get_row("assets", "asset_id", asset_id)
+            if not asset:
+                self.register_asset(
+                    asset_id, group["name"],
+                    category=(group["parent"].split("/")[0] if group["parent"] else "Uncategorized"),
+                    asset_type=group["kind"], scope="LIBRARY",
+                    lifecycle_status="QUARANTINED",
+                    provenance={"source": "user-selected-library-root", "root_id": root_id,
+                                "relative_directory": group["parent"]},
+                    metadata={"grouping": "relative-directory+stem+asset-type"},
+                    actor=actor,
+                )
+                revision_id = asset_id + "-R001"
+                self.create_asset_revision(
+                    asset_id, revision_id,
+                    {"manifest_schema": "swwb.asset.v1", "source_root_id": root_id,
+                     "relative_directory": group["parent"], "source_scan": "initial"},
+                    actor=actor,
+                )
+                imported_assets += 1
+            else:
+                revision_id = asset["current_revision_id"]
+                revision = self.store.get_row("asset_revisions", "asset_revision_id", revision_id)
+                if not revision or revision["status"] != "ACTIVE":
+                    continue
+            for item in group["files"]:
+                existing = self.store.connection.execute(
+                    "SELECT * FROM physical_files WHERE path=? ORDER BY updated_at DESC LIMIT 1",
+                    (item["path"],),
+                ).fetchone()
+                if existing:
+                    old_meta = json.loads(existing["metadata_json"])
+                    same_stat = (old_meta.get("size_bytes") == item["size_bytes"]
+                                 and old_meta.get("mtime_ns") == item["mtime_ns"])
+                    if same_stat and existing["status"] in {"ACTIVE", "QUARANTINED"}:
+                        unchanged_files += 1
+                        continue
+                    observed_hash = _sha256_file(item["path"])
+                    if observed_hash == existing["content_hash"]:
+                        with self.store.transaction():
+                            self.store.connection.execute(
+                                "UPDATE physical_files SET metadata_json=?,updated_at=? WHERE file_id=?",
+                                (json_dumps({"source_root_id": root_id,
+                                             "relative_path": item["relative_path"],
+                                             "size_bytes": item["size_bytes"],
+                                             "mtime_ns": item["mtime_ns"]}),
+                                 utc_now(), existing["file_id"]),
+                            )
+                        unchanged_files += 1
+                    else:
+                        self.refresh_physical_file(existing["file_id"], actor=actor)
+                        changed_files += 1
+                    continue
+                file_id = "LIBFILE-" + uuid.uuid5(
+                    uuid.NAMESPACE_URL, root_id + "|" + item["relative_path"].casefold()
+                ).hex[:20].upper()
+                self.register_physical_file(
+                    file_id, revision_id, item["path"],
+                    file_role=("NATIVE" if item["format"] in {"SLDPRT", "SLDASM", "SLDDRW"}
+                               else "NEUTRAL"),
+                    file_format=item["format"],
+                    metadata={"source_root_id": root_id,
+                              "relative_path": item["relative_path"],
+                              "size_bytes": item["size_bytes"],
+                              "mtime_ns": item["mtime_ns"]},
+                    actor=actor,
+                )
+                imported_files += 1
+        # Mark indexed files no longer present under this root as MISSING, never delete them.
+        root_prefix = os.path.normcase(root)
+        indexed = self.store.connection.execute(
+            "SELECT * FROM physical_files ORDER BY path"
+        ).fetchall()
+        for file_row in indexed:
+            path_value = os.path.normcase(os.path.realpath(os.path.abspath(file_row["path"])))
+            try:
+                inside = os.path.commonpath([root_prefix, path_value]) == root_prefix
+            except ValueError:
+                inside = False
+            if inside and path_value not in seen_paths and file_row["status"] not in {"MISSING", "STALE"}:
+                with self.store.transaction():
+                    self.store.connection.execute(
+                        "UPDATE physical_files SET status='MISSING',updated_at=? WHERE file_id=?",
+                        (utc_now(), file_row["file_id"]),
+                    )
+                    self.store.connection.execute(
+                        "UPDATE asset_revisions SET status='STALE' WHERE asset_revision_id=?",
+                        (file_row["asset_revision_id"],),
+                    )
+                    self.store.connection.execute(
+                        "UPDATE assets SET lifecycle_status=CASE "
+                        "WHEN lifecycle_status='VERIFIED' THEN 'UNVERIFIED' ELSE lifecycle_status END,"
+                        "updated_at=? WHERE current_revision_id=?",
+                        (utc_now(), file_row["asset_revision_id"]),
+                    )
+                missing_files += 1
+        summary = {
+            "root_id": root_id, "path": root, "preview": preview,
+            "imported_assets": imported_assets, "imported_files": imported_files,
+            "unchanged_files": unchanged_files, "changed_files": changed_files,
+            "missing_files": missing_files, "logical_asset_groups": len(groups),
+            "status": "completed_with_warnings" if changed_files or missing_files else "completed",
+            "source_files_modified": False,
+        }
+        now = utc_now()
+        with self.store.transaction():
+            self.store.connection.execute(
+                "UPDATE library_roots SET last_scan_at=?,last_scan_summary_json=?,updated_at=? "
+                "WHERE root_id=?",
+                (now, json_dumps(summary), now, root_id),
+            )
+            self.store.connection.execute(
+                "INSERT INTO library_scan_runs(scan_id,root_id,status,summary_json,created_at) "
+                "VALUES(?,?,?,?,?)",
+                ("SCAN-" + uuid.uuid4().hex, root_id, "COMPLETED",
+                 json_dumps(summary), now),
+            )
+        return summary
 
     def _resolve_allowed_file(self, path):
         if not isinstance(path, str) or not path.strip():
