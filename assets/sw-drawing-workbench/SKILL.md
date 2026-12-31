@@ -43,6 +43,8 @@ metadata:
 > $PY $T/scripts/asset_library.py db-info
 > $PY $T/scripts/asset_library.py root-add --path "<用户提供的模型库目录>"
 > $PY $T/scripts/asset_library.py root-list
+> # 模型库整体移动后，更新根目录路径并保留逻辑资产 ID：
+> $PY $T/scripts/asset_library.py root-move --root-id "<ROOT-ID>" --path "<新的模型库目录>"
 > $PY $T/scripts/asset_library.py scan-preview --root-id "<ROOT-ID>"
 > # 展示预览并取得用户确认后才执行：
 > $PY $T/scripts/asset_library.py scan --root-id "<ROOT-ID>" --confirm
