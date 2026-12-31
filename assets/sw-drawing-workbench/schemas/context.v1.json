@@ -1,0 +1,23 @@
+{
+  "$id": "swwb.context.v1",
+  "type": "object",
+  "required": ["context_schema", "api_version", "project_id", "revision_id", "run_id", "stage_id", "workspace_root"],
+  "additionalProperties": false,
+  "properties": {
+    "context_schema": {"type": "string", "enum": ["swwb.context.v1"]},
+    "api_version": {"type": "string", "enum": ["1"]},
+    "project_id": {"type": "string", "minLength": 1},
+    "revision_id": {"type": "string", "minLength": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "stage_id": {"type": "string", "minLength": 1},
+    "baseline_fingerprint": {"type": "string"},
+    "workspace_root": {"type": "string", "minLength": 1},
+    "unit_system": {"type": "string", "enum": ["MM_N_S_KG"]},
+    "coordinate_system_id": {"type": "string", "minLength": 1},
+    "actor": {"type": "string", "minLength": 1},
+    "approval_refs": {"type": "array", "items": {"type": "string"}},
+    "artifact_refs": {"type": "array", "items": {"type": "string"}},
+    "evidence_refs": {"type": "array", "items": {"type": "string"}},
+    "capability_snapshot": {"type": "object"}
+  }
+}
