@@ -119,6 +119,10 @@ def _validate_feature_graph_payload(payload):
     for key in ("run_id", "task_id", "attempt_id", "worker_id", "input_fingerprint"):
         if not isinstance(context.get(key), str) or not context[key].strip():
             raise ValueError("Workflow context field is required: " + key)
+    if (isinstance(context.get("attempt_number"), bool)
+            or not isinstance(context.get("attempt_number"), int)
+            or context["attempt_number"] < 1):
+        raise ValueError("workflow_context.attempt_number must be a positive integer")
     roots = payload.get("allowed_roots")
     if not isinstance(roots, list) or not roots:
         raise ValueError("allowed_roots must be a non-empty list")
@@ -318,9 +322,13 @@ def dispatch(request):
             "code": "WORKER_INPUT_OR_IO_ERROR", "message": str(exc),
         })
     except Exception as exc:
+        details = {}
+        if getattr(exc, "node_id", None):
+            details["node_id"] = exc.node_id
         return _response(request_id, "FAILED", error={
-            "code": "SOLIDWORKS_WORKER_EXCEPTION",
+            "code": getattr(exc, "code", "SOLIDWORKS_WORKER_EXCEPTION"),
             "message": type(exc).__name__ + ": " + str(exc),
+            "details": details,
         })
 
 
