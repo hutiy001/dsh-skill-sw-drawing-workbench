@@ -29,11 +29,21 @@ def default_database_path():
     return os.path.join(base, "SWWorkbench", "state", "workbench.sqlite3")
 
 
+def _write_json(value, stream=None):
+    """Write UTF-8 JSON consistently to Windows consoles and redirected pipes."""
+    stream = stream or sys.stdout
+    payload = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\\n"
+    if not stream.isatty() and hasattr(stream, "buffer"):
+        stream.buffer.write(payload.encode("utf-8"))
+        stream.buffer.flush()
+        return
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    stream.write(payload)
+    stream.flush()
+
+
 def main(argv=None):
-    # Windows consoles may default to CP1252/GBK; CLI output is UTF-8 JSON.
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="SW Workbench local-first part intelligence")
     parser.add_argument("--db", default=default_database_path())
     sub = parser.add_subparsers(dest="command")
@@ -73,7 +83,7 @@ def main(argv=None):
     if not args.command:
         parser.error("a command is required")
     if args.command == "catalog":
-        print(json.dumps(load_catalog(), ensure_ascii=False, indent=2, sort_keys=True))
+        _write_json(load_catalog())
         return 0
     if args.command == "classify":
         features = {}
@@ -81,7 +91,7 @@ def main(argv=None):
             with open(args.features_json, "r", encoding="utf-8") as handle:
                 features = json.load(handle)
         result = classify_part(args.name, args.category, features, limit=args.limit)
-        print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+        _write_json(result)
         return 0
     try:
         if args.command == "feature-graph":
@@ -194,7 +204,7 @@ def main(argv=None):
         payload = {"status": "failed", "error_type": type(exc).__name__, "message": str(exc)}
         if hasattr(exc, "to_dict"):
             payload["error"] = exc.to_dict()
-        print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
+        _write_json(payload, sys.stderr)
         return 1
 
 
