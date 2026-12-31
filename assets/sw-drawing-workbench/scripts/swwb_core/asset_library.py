@@ -342,6 +342,11 @@ class AssetLibrary:
         if not revision:
             raise WorkbenchError("ASSET_REVISION_NOT_FOUND", "Unknown asset revision",
                                  category=ErrorCategory.INPUT)
+        asset = self.store.get_row("assets", "asset_id", revision["asset_id"])
+        if revision["status"] != "ACTIVE" or asset["current_revision_id"] != asset_revision_id:
+            raise WorkbenchError("ASSET_REVISION_NOT_CURRENT",
+                                 "Fingerprints can only be recorded on the current ACTIVE revision",
+                                 category=ErrorCategory.VALIDATION)
         fingerprint_value = stable_fingerprint({
             "fingerprint_type": fingerprint_type,
             "algorithm": "descriptor-v1",
@@ -497,6 +502,21 @@ class AssetLibrary:
                                  "Parent revision must have at least one active physical file",
                                  category=ErrorCategory.VALIDATION)
         closure = self._dependency_closure(parent_asset_revision_id)
+        for source_revision_id in closure:
+            source_revision = self.store.get_row("asset_revisions", "asset_revision_id",
+                                                 source_revision_id)
+            source_asset = self.store.get_row("assets", "asset_id", source_revision["asset_id"])
+            source_file = self.store.connection.execute(
+                "SELECT 1 FROM physical_files WHERE asset_revision_id=? AND status='ACTIVE' LIMIT 1",
+                (source_revision_id,),
+            ).fetchone()
+            if (source_revision["status"] != "ACTIVE"
+                    or source_asset["current_revision_id"] != source_revision_id
+                    or not source_file):
+                raise WorkbenchError("ASSET_DEPENDENCY_CLOSURE_STALE",
+                                     "Every source in the dependency closure must be current and have an ACTIVE file",
+                                     category=ErrorCategory.VALIDATION,
+                                     details={"asset_revision_id": source_revision_id})
         source_hashes = self._source_hashes(closure)
         self.register_asset(
             child_asset_id, child_name, category=category,
@@ -545,6 +565,10 @@ class AssetLibrary:
             raise WorkbenchError("ASSET_REFERENCE_MAP_INVALID", "reference_map must be an object",
                                  category=ErrorCategory.INPUT)
         closure = json.loads(derivation["dependency_closure_json"])
+        if self._source_hashes(closure) != json.loads(derivation["source_hashes_json"]):
+            raise WorkbenchError("ASSET_DERIVATION_SOURCE_CHANGED",
+                                 "A source file changed after the derivation plan was created",
+                                 category=ErrorCategory.VALIDATION)
         if set(reference_map) != set(closure):
             raise WorkbenchError("ASSET_DEPENDENCY_CLOSURE_INCOMPLETE",
                                  "Reference map must cover the complete dependency closure",
@@ -629,9 +653,12 @@ class AssetLibrary:
                                  "At least one independent validation evidence record is required",
                                  category=ErrorCategory.VALIDATION)
         rebind = self.store.get_row("evidence", "evidence_id", derivation["rebind_evidence_ref"])
-        if not rebind or not self.evidence.is_eligible(
-            rebind["evidence_id"], rebind["project_id"], rebind["revision_id"]
-        ):
+        rebind_result = json.loads(rebind["result_json"]) if rebind else {}
+        if (not rebind or rebind["check_id"] != "asset-reference-rebind"
+                or rebind_result.get("derivation_id") != derivation_id
+                or not self.evidence.is_eligible(
+                    rebind["evidence_id"], rebind["project_id"], rebind["revision_id"]
+                )):
             raise WorkbenchError("ASSET_REBIND_EVIDENCE_STALE",
                                  "Reference-rebind evidence is no longer current",
                                  category=ErrorCategory.VALIDATION)
@@ -694,6 +721,11 @@ class AssetLibrary:
                                  "Project, project revision and asset revision must exist and match",
                                  category=ErrorCategory.VALIDATION)
         asset = self.store.get_row("assets", "asset_id", asset_revision["asset_id"])
+        if (asset_revision["status"] != "ACTIVE"
+                or asset["current_revision_id"] != asset_revision_id):
+            raise WorkbenchError("ASSET_USAGE_REVISION_STALE",
+                                 "Only the current ACTIVE asset revision can be added to a project",
+                                 category=ErrorCategory.VALIDATION)
         permitted_states = {"VERIFIED"} if not allow_unverified else {"VERIFIED", "UNVERIFIED"}
         if asset["lifecycle_status"] not in permitted_states:
             raise WorkbenchError("ASSET_NOT_USABLE",
@@ -781,8 +813,20 @@ class AssetLibrary:
         if not file_row:
             raise WorkbenchError("ASSET_PHYSICAL_FILE_NOT_FOUND", "Unknown physical file",
                                  category=ErrorCategory.INPUT)
-        path = self._resolve_allowed_file(file_row["path"])
-        new_hash = _sha256_file(path)
+        path = os.path.realpath(os.path.abspath(file_row["path"]))
+        allowed = False
+        for root in self.allowed_roots:
+            try:
+                if os.path.commonpath([root, path]) == root:
+                    allowed = True
+                    break
+            except ValueError:
+                continue
+        if not allowed:
+            raise WorkbenchError("ASSET_PATH_FORBIDDEN",
+                                 "Registered asset path is outside all explicitly allowed roots",
+                                 category=ErrorCategory.SECURITY)
+        new_hash = _sha256_file(path) if os.path.isfile(path) else None
         if new_hash == file_row["content_hash"]:
             return {"changed": False, "stale_revision_ids": []}
         source_revision = file_row["asset_revision_id"]
