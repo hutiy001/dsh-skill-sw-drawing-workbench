@@ -84,7 +84,13 @@ class AssetLibrary:
 
     def register_library_root(self, path, label=None, scan_mode="INCREMENTAL"):
         """Persist an explicitly user-selected model-library root; never scans it."""
-        canonical = self.add_allowed_root(path)
+        if not isinstance(path, str) or not path.strip():
+            raise WorkbenchError("ASSET_ROOT_INVALID", "Allowed asset root is required",
+                                 category=ErrorCategory.INPUT)
+        canonical = os.path.realpath(os.path.abspath(path))
+        if not os.path.isdir(canonical):
+            raise WorkbenchError("ASSET_ROOT_MISSING", "Allowed asset root does not exist",
+                                 category=ErrorCategory.IO, details={"root": canonical})
         for existing in self.list_library_roots(include_disabled=True):
             existing_path = os.path.realpath(os.path.abspath(existing["path"]))
             try:
@@ -101,6 +107,7 @@ class AssetLibrary:
                     details={"requested_path": canonical, "existing_path": existing_path,
                              "existing_root_id": existing["root_id"]},
                 )
+        canonical = self.add_allowed_root(canonical)
         mode = str(scan_mode or "INCREMENTAL").upper()
         if mode not in {"FULL", "INCREMENTAL"}:
             raise WorkbenchError("ASSET_SCAN_MODE_INVALID",
