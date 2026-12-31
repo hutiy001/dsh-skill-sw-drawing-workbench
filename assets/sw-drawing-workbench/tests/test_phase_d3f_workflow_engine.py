@@ -1,6 +1,8 @@
 """D3-F persistent workflow engine, approval, lease and recovery tests."""
 import datetime
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -72,6 +74,33 @@ class WorkflowEngineFixture(unittest.TestCase):
             run_id, task_id, "test-reviewer", "Approved test fixture",
             "APPROVED", self.plan["plan_fingerprint"],
         )
+
+
+class WorkflowCliTests(WorkflowEngineFixture):
+    def test_cli_import_and_status_round_trip(self):
+        run = self.create_run(key="cli-fixture")
+        plan_path = os.path.join(self.temp.name, "plan.json")
+        with open(plan_path, "w", encoding="utf-8") as handle:
+            json.dump(self.plan, handle)
+        script = os.path.join(SCRIPTS, "part_intelligence.py")
+        command = [
+            sys.executable, script, "--db", self.db, "workflow", "import",
+            "--plan-json", plan_path, "--project-id", "PROJECT-F",
+            "--revision-id", self.revision_id, "--idempotency-key", "cli-fixture",
+            "--actor", "cli-test",
+        ]
+        imported = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  universal_newlines=True, timeout=30)
+        self.assertEqual(imported.returncode, 0, msg=imported.stderr)
+        self.assertEqual(json.loads(imported.stdout)["run_id"], run["run_id"])
+        status = subprocess.run(
+            [sys.executable, script, "--db", self.db, "workflow", "status",
+             "--run-id", run["run_id"]],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, timeout=30,
+        )
+        self.assertEqual(status.returncode, 0, msg=status.stderr)
+        self.assertEqual(json.loads(status.stdout)["state"], "WAITING_APPROVAL")
 
 
 class WorkflowImportTests(WorkflowEngineFixture):
