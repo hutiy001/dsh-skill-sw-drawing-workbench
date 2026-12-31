@@ -71,8 +71,10 @@ def _create_sketch(doc, node):
     profile = geometry["profile"]
     _select_plane(doc, geometry["plane"], node_id)
     manager = doc.SketchManager
+    sketch_open = False
     try:
         manager.InsertSketch(True)
+        sketch_open = True
         center = profile.get("center_mm", [0.0, 0.0])
         x, y = _mm(center[0]), _mm(center[1])
         if profile["type"] == "rectangle":
@@ -93,6 +95,7 @@ def _create_sketch(doc, node):
                 "SOLIDWORKS_SKETCH_ENTITY_CREATE_FAILED",
                 "SolidWorks returned no sketch entity", node_id)
         manager.InsertSketch(True)
+        sketch_open = False
         sketch_feature = doc.FeatureByPositionReverse(0)
         if sketch_feature is None:
             raise NativeFeatureExecutionError(
@@ -104,22 +107,23 @@ def _create_sketch(doc, node):
             raise NativeFeatureExecutionError(
                 "SOLIDWORKS_SKETCH_RENAME_FAILED", str(exc), node_id)
     except NativeFeatureExecutionError:
-        try:
-            manager.InsertSketch(True)
-        except Exception:
-            pass
+        if sketch_open:
+            try:
+                manager.InsertSketch(True)
+            except Exception:
+                pass
         raise
     except Exception as exc:
-        try:
-            manager.InsertSketch(True)
-        except Exception:
-            pass
+        if sketch_open:
+            try:
+                manager.InsertSketch(True)
+            except Exception:
+                pass
         raise NativeFeatureExecutionError(
             "SOLIDWORKS_SKETCH_CREATE_FAILED", str(exc), node_id)
     return {"node_id": node_id, "operation": "sketch_profile",
             "plane": geometry["plane"], "profile_type": profile["type"],
             "status": "SUCCEEDED"}
-
 
 def _create_feature(doc, node, operation, profile_node_id):
     node_id = node["id"]
