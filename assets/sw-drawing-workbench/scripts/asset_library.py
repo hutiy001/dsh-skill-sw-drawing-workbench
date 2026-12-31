@@ -38,7 +38,8 @@ def _json_print(payload):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="SW Workbench local CAD asset library")
-    parser.add_argument("--db", required=True, help="Workbench SQLite database path")
+    parser.add_argument("--db", default=default_database_path(),
+                        help="Workbench SQLite database path (default: per-user application data)")
     sub = parser.add_subparsers(dest="command")
 
     migrate = sub.add_parser("migrate-legacy", help="Import legacy partlib/index.json as quarantined candidates")
@@ -55,6 +56,7 @@ def main(argv=None):
     search.add_argument("--limit", type=int, default=50)
 
     sub.add_parser("duplicates", help="Report exact physical-file hash duplicates; never auto-merge")
+    sub.add_parser("db-info", help="Show the resolved per-user SQLite database path")
 
     root_add = sub.add_parser("root-add", help="Register a user-selected local model library root")
     root_add.add_argument("--path", required=True)
@@ -103,6 +105,9 @@ def main(argv=None):
             _json_print(result)
             return 0
         library = AssetLibrary(store)
+        if args.command == "db-info":
+            _json_print({"database": db_path, "source_library_is_separate": True})
+            return 0
         if args.command == "root-add":
             _json_print(library.register_library_root(
                 args.path, label=args.label, scan_mode=args.scan_mode,
