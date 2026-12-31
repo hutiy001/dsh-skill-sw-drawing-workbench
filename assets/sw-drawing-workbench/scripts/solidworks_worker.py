@@ -210,10 +210,10 @@ def dispatch(request):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv != ["--stdio"]:
-        sys.stderr.write("Usage: solidworks_worker.py --stdio\\n")
+        sys.stderr.write("Usage: solidworks_worker.py --stdio\n")
         return 2
     raw = sys.stdin.buffer.readline(1024 * 1024 + 2)
-    if not raw or len(raw) > 1024 * 1024 + 1 or not raw.endswith(b"\\n"):
+    if not raw or len(raw) > 1024 * 1024 + 1 or not raw.endswith(b"\n"):
         return 3
     try:
         request = json.loads(raw.decode("utf-8"))
@@ -231,7 +231,7 @@ def main(argv=None):
     sys.stdout.write(json.dumps(
         response, ensure_ascii=False, allow_nan=False,
         sort_keys=True, separators=(",", ":"),
-    ) + "\\n")
+    ) + "\n")
     sys.stdout.flush()
     return 0
 
