@@ -173,7 +173,7 @@ class PhaseBTests(unittest.TestCase):
         ))
 
     def test_artifact_path_must_be_inside_project_workspace(self):
-        outside = os.path.join(os.path.dirname(self.root), "outside-artifact.txt")
+        outside = os.path.join(os.path.dirname(self.root), os.path.basename(self.root) + "-outside-artifact.txt")
         with open(outside, "w", encoding="utf-8") as handle:
             handle.write("outside")
         try:
