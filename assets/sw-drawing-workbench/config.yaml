@@ -1,9 +1,9 @@
 name: sw-drawing-workbench
-# 工作台对外名称（v1.8.2）：用户口中的「SW工作台」
+# 工作台对外名称：用户口中的「SW工作台」
 workbench_name: "SW工作台"
 # 流程唯一真源：改流程先改 references/workflow.md
 workflow_doc: "references/workflow.md"
-version: "1.8.2"
+version: "2.0.1"
 license: MIT
 
 # 仅作元数据/检索用；真正决定是否激活的是 SKILL.md 的 description 与触发条件
