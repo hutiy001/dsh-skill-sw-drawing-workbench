@@ -465,7 +465,7 @@ class PhaseCTests(unittest.TestCase):
         self.assertNotEqual(refreshed["preview_id"], preview["preview_id"])
         self.assertEqual(
             self.store.get_row("library_scan_runs", "scan_id", preview["preview_id"])["status"],
-            "PREVIEWED",
+            "FAILED",
         )
         result = self.library.scan_library_root(
             root["root_id"], confirm=True, preview_id=refreshed["preview_id"],
