@@ -3,6 +3,7 @@
 """Isolated PartForge build123d worker; returns an auditable STEP manifest."""
 from __future__ import print_function
 
+import ast
 import inspect
 import json
 import math
@@ -27,7 +28,25 @@ def generate(request):
     params.update(overrides)
     generator = pf.REGISTRY[key][0]
     signature = inspect.signature(generator)
-    allowed = set(signature.parameters)
+    parameter_names = list(signature.parameters)
+    if parameter_names != ["p"]:
+        raise ValueError("PartForge generator does not expose the expected parameter-dictionary contract")
+    source_tree = ast.parse(inspect.getsource(generator))
+    allowed = set()
+    for node in ast.walk(source_tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "get" and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "p" and node.args):
+            try:
+                allowed.add(ast.literal_eval(node.args[0]))
+            except Exception:
+                pass
+        if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
+                and node.value.id == "p"):
+            try:
+                allowed.add(ast.literal_eval(node.slice))
+            except Exception:
+                pass
     unknown = sorted(set(params) - allowed)
     if unknown:
         raise ValueError("Unknown parameters for %s: %s" % (key, ", ".join(unknown)))
