@@ -71,36 +71,43 @@ class DependencyGraph:
             ).fetchall()
         return [row["node"] for row in rows]
 
-    def mark_stale_from(self, source_id, reason, actor="dependency-graph"):
+    def mark_stale_from(self, source_id, reason, actor="dependency-graph", connection=None):
         if not self._node_exists(source_id):
             raise WorkbenchError("DEPENDENCY_NODE_NOT_FOUND", "Unknown source node: " + source_id,
                                  category=ErrorCategory.INPUT)
         impacted = self.downstream(source_id, transitive=True)
         now = utc_now()
-        with self.store.transaction():
+
+        def apply(conn):
             for node_id in impacted:
                 artifact = self.store.get_row("artifacts", "artifact_id", node_id)
                 if artifact:
-                    self.store.connection.execute(
+                    conn.execute(
                         "UPDATE artifacts SET status='STALE',updated_at=? WHERE artifact_id=?",
                         (now, node_id),
                     )
                 evidence = self.store.get_row("evidence", "evidence_id", node_id)
                 if evidence and evidence["status"] != "STALE":
-                    self.store.connection.execute(
+                    conn.execute(
                         "UPDATE evidence SET status='STALE',stale_reason=? WHERE evidence_id=?",
                         (str(reason), node_id),
                     )
             source = self.store.get_row("artifacts", "artifact_id", source_id)
-            project_id = source["project_id"] if source else self.store.get_row(
-                "evidence", "evidence_id", source_id
-            )["project_id"]
-            revision_id = source["revision_id"] if source else self.store.get_row(
-                "evidence", "evidence_id", source_id
-            )["revision_id"]
+            if source:
+                project_id, revision_id = source["project_id"], source["revision_id"]
+            else:
+                source = self.store.get_row("evidence", "evidence_id", source_id)
+                project_id, revision_id = source["project_id"], source["revision_id"]
             self.store.emit_event(
-                "EVT-" + uuid.uuid4().hex, "EVIDENCE_STALE" if impacted else "DEPENDENCY_INVALIDATED",
+                "EVT-" + uuid.uuid4().hex,
+                "EVIDENCE_STALE" if impacted else "DEPENDENCY_INVALIDATED",
                 project_id, revision_id, actor,
                 {"source_id": source_id, "impacted_ids": impacted, "reason": str(reason)},
             )
+
+        if connection is not None:
+            apply(connection)
+        else:
+            with self.store.transaction() as conn:
+                apply(conn)
         return impacted
