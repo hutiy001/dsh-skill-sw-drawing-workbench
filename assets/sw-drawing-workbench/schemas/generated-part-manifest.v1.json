@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "swwb.generated-part.v1",
+  "title": "SW Workbench Generated Part Manifest",
+  "type": "object",
+  "required": [
+    "manifest_schema",
+    "generation_method",
+    "parameters"
+  ],
+  "properties": {
+    "manifest_schema": {
+      "const": "swwb.generated-part.v1"
+    },
+    "generation_method": {
+      "type": "string",
+      "enum": [
+        "PARTFORGE",
+        "AI_FEATURE_GRAPH",
+        "COPIED_AND_MODIFIED",
+        "HYBRID"
+      ]
+    },
+    "source_asset_revision_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "parameters": {
+      "type": "object"
+    },
+    "design_input_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "geometry_analysis_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "engineering_validation_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "license_evidence_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "detail_level": {
+      "type": "string",
+      "enum": [
+        "L1",
+        "L2",
+        "L3"
+      ]
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "known_limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true
+}
