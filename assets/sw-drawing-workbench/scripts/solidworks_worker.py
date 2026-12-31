@@ -152,6 +152,8 @@ def _validate_feature_graph_payload(payload):
     if unsupported:
         raise ValueError("G2 does not support Feature Graph operations: " + ", ".join(unsupported))
     by_id = {node["id"]: node for node in graph_nodes}
+    sketch_consumers = dict((node["id"], 0) for node in graph_nodes
+                            if node["operation"] == "sketch_profile")
     for node in graph_nodes:
         operation = node["operation"]
         if operation == "sketch_profile" and not isinstance(node.get("geometry"), dict):
@@ -161,6 +163,11 @@ def _validate_feature_graph_payload(payload):
                             if by_id[dep]["operation"] == "sketch_profile"]
             if len(profile_deps) != 1:
                 raise ValueError("G2 extrude/cut_extrude requires exactly one sketch_profile dependency")
+            sketch_consumers[profile_deps[0]] += 1
+    unused = sorted(node_id for node_id, count in sketch_consumers.items() if count != 1)
+    if unused:
+        raise ValueError("Each G2 sketch_profile must be consumed by exactly one extrude/cut_extrude: "
+                         + ", ".join(unused))
     return graph_path, output_path, template_path, approval, context
 
 
