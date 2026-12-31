@@ -69,7 +69,7 @@ class PhaseCTests(unittest.TestCase):
         asset = self.store.get_row("assets", "asset_id", asset_id)
         files = self.store.connection.execute(
             "SELECT file_id,content_hash FROM physical_files "
-            "WHERE asset_revision_id=? AND status='ACTIVE' ORDER BY file_id",
+            "WHERE asset_revision_id=? AND status IN ('ACTIVE','QUARANTINED') ORDER BY file_id",
             (asset["current_revision_id"],),
         ).fetchall()
         file_hashes = {row["file_id"]: row["content_hash"] for row in files}
@@ -123,6 +123,19 @@ class PhaseCTests(unittest.TestCase):
             "UNVERIFIED",
         )
         self.assertEqual(self.library.search_assets("verified"), [])
+
+    def test_quarantined_legacy_asset_can_only_be_released_with_evidence(self):
+        _, revision, file_row = self.make_asset(
+            "ASSET-QUARANTINE", "quarantine.step", "quarantined",
+            status="QUARANTINED",
+        )
+        self.assertEqual(file_row["status"], "QUARANTINED")
+        verified = self.verify_asset("ASSET-QUARANTINE", "EVD-Q-LIC", "EVD-Q-VAL")
+        self.assertEqual(verified["lifecycle_status"], "VERIFIED")
+        self.assertEqual(
+            self.store.get_row("physical_files", "file_id", file_row["file_id"])["status"],
+            "ACTIVE",
+        )
 
     def test_unverified_asset_cannot_be_used_without_explicit_exploration_flag(self):
         asset, revision, _ = self.make_asset("ASSET-CANDIDATE", "candidate.step", "candidate")
