@@ -14,6 +14,7 @@ from swwb_core import (
     FeatureGraphValidator, FeatureGraphPlanner, FeatureGraphSerializer,
     FeatureEditPlanner, NativeStepExportService,
     EngineeringAcceptanceService, generate_fmea, DesignWorkflowPlanner,
+    WorkflowEngine,
 )
 from partforge_catalog import classify_part, load_catalog
 
@@ -65,6 +66,62 @@ def main(argv=None):
     design_plan = sub.add_parser("design-plan", help="Create a reviewable multi-part design workflow plan")
     design_plan.add_argument("--request-json", required=True)
     design_plan.add_argument("--include-unverified-sources", action="store_true")
+    workflow = sub.add_parser("workflow", help="Persist, inspect and recover an approved design workflow")
+    workflow_actions = workflow.add_subparsers(dest="workflow_action")
+    wf_import = workflow_actions.add_parser("import", help="Import a plan into a frozen project revision")
+    wf_import.add_argument("--plan-json", required=True)
+    wf_import.add_argument("--project-id", required=True)
+    wf_import.add_argument("--revision-id", required=True)
+    wf_import.add_argument("--idempotency-key", required=True)
+    wf_import.add_argument("--actor", required=True)
+    wf_status = workflow_actions.add_parser("status", help="Show workflow run and task states")
+    wf_status.add_argument("--run-id", required=True)
+    wf_approve = workflow_actions.add_parser("approve", help="Approve or reject the next task attempt")
+    wf_approve.add_argument("--run-id", required=True)
+    wf_approve.add_argument("--task-id", required=True)
+    wf_approve.add_argument("--actor", required=True)
+    wf_approve.add_argument("--reason", required=True)
+    wf_approve.add_argument("--decision", choices=["APPROVED", "REJECTED"], default="APPROVED")
+    wf_approve.add_argument("--plan-fingerprint")
+    wf_claim = workflow_actions.add_parser("claim", help="Claim one ready task; does not execute CAD")
+    wf_claim.add_argument("--run-id", required=True)
+    wf_claim.add_argument("--worker-id", required=True)
+    wf_claim.add_argument("--lease-seconds", type=int, default=300)
+    wf_complete = workflow_actions.add_parser("complete", help="Record a known successful task result")
+    for item in (wf_complete,):
+        item.add_argument("--run-id", required=True)
+        item.add_argument("--task-id", required=True)
+        item.add_argument("--attempt-id", required=True)
+        item.add_argument("--lease-token", required=True)
+        item.add_argument("--actor", required=True)
+        item.add_argument("--output-json", required=True)
+    wf_fail = workflow_actions.add_parser("fail", help="Record a known task failure")
+    wf_fail.add_argument("--run-id", required=True)
+    wf_fail.add_argument("--task-id", required=True)
+    wf_fail.add_argument("--attempt-id", required=True)
+    wf_fail.add_argument("--lease-token", required=True)
+    wf_fail.add_argument("--actor", required=True)
+    wf_fail.add_argument("--error-json", required=True)
+    wf_fail.add_argument("--retryable", action="store_true")
+    wf_retry = workflow_actions.add_parser("retry", help="Request an explicit retry after a known retryable failure")
+    wf_retry.add_argument("--run-id", required=True)
+    wf_retry.add_argument("--task-id", required=True)
+    wf_retry.add_argument("--actor", required=True)
+    wf_retry.add_argument("--reason", required=True)
+    wf_recover = workflow_actions.add_parser("recover", help="Find expired leases and require reconciliation")
+    wf_recover.add_argument("--run-id", required=True)
+    wf_recover.add_argument("--actor", default="workflow-recovery")
+    wf_reconcile = workflow_actions.add_parser("reconcile", help="Resolve an unknown attempt outcome with evidence")
+    wf_reconcile.add_argument("--run-id", required=True)
+    wf_reconcile.add_argument("--task-id", required=True)
+    wf_reconcile.add_argument("--attempt-id", required=True)
+    wf_reconcile.add_argument("--outcome", choices=["SUCCEEDED", "NOT_EXECUTED", "FAILED"], required=True)
+    wf_reconcile.add_argument("--actor", required=True)
+    wf_reconcile.add_argument("--evidence-ref", required=True)
+    wf_reconcile.add_argument("--notes", required=True)
+    wf_events = workflow_actions.add_parser("events", help="Read ordered workflow events")
+    wf_events.add_argument("--run-id", required=True)
+    wf_events.add_argument("--after-sequence", type=int, default=0)
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("a command is required")
@@ -80,6 +137,57 @@ def main(argv=None):
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0
     try:
+        if args.command == "workflow":
+            if not args.workflow_action:
+                parser.error("workflow requires an action")
+            store = WorkbenchStore(os.path.abspath(args.db))
+            try:
+                engine = WorkflowEngine(store)
+                if args.workflow_action == "import":
+                    with open(args.plan_json, "r", encoding="utf-8") as handle:
+                        plan_payload = json.load(handle)
+                    result = engine.create_run(
+                        plan_payload, args.project_id, args.revision_id,
+                        args.actor, args.idempotency_key,
+                    )
+                elif args.workflow_action == "status":
+                    result = engine.get_run(args.run_id)
+                elif args.workflow_action == "approve":
+                    result = engine.approve_task(
+                        args.run_id, args.task_id, args.actor, args.reason,
+                        args.decision, args.plan_fingerprint,
+                    )
+                elif args.workflow_action == "claim":
+                    result = engine.claim_task(args.run_id, args.worker_id, args.lease_seconds)
+                elif args.workflow_action == "complete":
+                    with open(args.output_json, "r", encoding="utf-8") as handle:
+                        output = json.load(handle)
+                    result = engine.complete_task(
+                        args.run_id, args.task_id, args.attempt_id,
+                        args.lease_token, output, args.actor,
+                    )
+                elif args.workflow_action == "fail":
+                    with open(args.error_json, "r", encoding="utf-8") as handle:
+                        error = json.load(handle)
+                    result = engine.fail_task(
+                        args.run_id, args.task_id, args.attempt_id,
+                        args.lease_token, error, args.actor, args.retryable,
+                    )
+                elif args.workflow_action == "retry":
+                    result = engine.retry_task(args.run_id, args.task_id, args.actor, args.reason)
+                elif args.workflow_action == "recover":
+                    result = engine.recover_expired_leases(args.run_id, args.actor)
+                elif args.workflow_action == "reconcile":
+                    result = engine.reconcile_attempt(
+                        args.run_id, args.task_id, args.attempt_id, args.outcome,
+                        args.actor, args.evidence_ref, args.notes,
+                    )
+                else:
+                    result = engine.list_events(args.run_id, args.after_sequence)
+                print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+                return 0
+            finally:
+                store.close()
         if args.command == "feature-graph":
             with open(args.request_json, "r", encoding="utf-8") as handle:
                 request = json.load(handle)
