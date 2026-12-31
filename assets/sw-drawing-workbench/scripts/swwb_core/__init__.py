@@ -84,4 +84,8 @@ __all__ = [
     "WorkflowError",
     "validate_dimension_changes",
     "sha256_file",
+    "WorkerSupervisor",
+    "WorkerSupervisorError",
 ]
+
+from .worker_supervisor import WorkerSupervisor, WorkerSupervisorError
