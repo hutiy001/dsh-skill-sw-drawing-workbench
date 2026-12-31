@@ -1,4 +1,5 @@
 """Offline tests for D3-D feature edit and STEP export planning."""
+import hashlib
 import os
 import sys
 import tempfile
@@ -21,7 +22,7 @@ class FeatureEditPlanningTests(unittest.TestCase):
             handle.write(b"fixture")
         self.request = {
             "source_revision_id": "R1", "source_file_id": "F1",
-            "source_path": self.source, "source_hash": "sha256:fixture",
+            "source_path": self.source, "source_hash": "sha256:" + hashlib.sha256(b"fixture").hexdigest(),
             "configuration": "Default", "strategy": "PARAMETER_UPDATE",
             "feature_node_id": "boss-main", "output_dir": self.root,
             "output_name": "derived.sldprt", "expected_dependencies": ["sketch-main"],
