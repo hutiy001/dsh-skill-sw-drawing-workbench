@@ -97,6 +97,13 @@ metadata:
 - Worker 不得自动关闭用户已经打开的 SolidWorks 实例。任何应用退出策略必须区分本 Worker 创建的实例与用户已有实例。
 - D3-G 离线 CI 只验证协议、进程隔离、路径边界、审批绑定和故障处理；SolidWorks 2024 COM、模板、几何和桌面行为必须通过 Windows 真机验收后才能标记通过。
 - D3-G 详细设计与验收记录见 `docs/architecture/V2.1-phase-D3G-native-execution-adapter.md`。
+- D3-G2 当前仅允许 Feature Graph 的 `sketch_profile`（rectangle/circle）、`extrude` 和 `cut_extrude` 三种原生执行操作；revolve、hole、fillet、chamfer、shell、pattern、mirror 和 boolean 等操作必须在 COM 初始化前拒绝。
+- Feature Graph 的 `sketch_profile.geometry` 仅接受 Front Plane / Top Plane / Right Plane 及显式 mm 尺寸；不允许任意面序号或未经验证的引用。extrude/cut_extrude 必须且只能依赖一个 sketch_profile。
+- 新建零件必须使用显式 `.PRTDOT` 模板；输出为新建 `.SLDPRT`，禁止覆盖。每个 sketch/feature 使用节点 ID 命名，创建后重建；最终必须保存验证通过且至少有一个实体 Body。
+- 原生零件执行只能由 `BUILD_FEATURE_GRAPH_PART` 工作流任务触发，且必须通过 D3-F 当前尝试的数据库审批记录。不得从普通文件参数直接执行 CAD 修改。
+- G2 暂不宣称草图完全尺寸约束、任意方向切除交叠、完整几何尺寸/体积断言或 SolidWorks 2024 真机通过；这些必须在最终统一安装验收时检查。
+- D3-G2 详细设计见 `docs/architecture/V2.1-phase-D3G2-feature-graph-native-part-executor.md`。
+
 
 
 
