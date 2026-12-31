@@ -32,6 +32,11 @@ def create_repair_plan(assembly_path, quality_report_path, output_path, policy=N
     })
     plan["quality_report_path"] = os.path.abspath(quality_report_path)
     plan["quality_report_sha256"] = sha256_file(quality_report_path)
+    fingerprint_body = dict(plan)
+    fingerprint_body.pop("plan_fingerprint", None)
+    encoded = json.dumps(fingerprint_body, ensure_ascii=False, sort_keys=True,
+                         separators=(",", ":"), allow_nan=False).encode("utf-8")
+    plan["plan_fingerprint"] = "sha256:" + hashlib.sha256(encoded).hexdigest()
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as handle:
         json.dump(plan, handle, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True)
