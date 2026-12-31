@@ -69,6 +69,7 @@ def main(argv=None):
 
     sub.add_parser("duplicates", help="Report exact physical-file hash duplicates; never auto-merge")
     sub.add_parser("db-info", help="Show the resolved per-user SQLite database path")
+    sub.add_parser("setup-status", help="Show whether first-run model library setup is required")
 
     root_add = sub.add_parser("root-add", help="Register a user-selected local model library root")
     root_add.add_argument("--path", required=True)
@@ -95,6 +96,8 @@ def main(argv=None):
     scan.add_argument("--root-id", required=True)
     scan.add_argument("--confirm", action="store_true",
                       help="Required acknowledgement after reviewing scan-preview")
+    scan.add_argument("--preview-id", required=True,
+                      help="Exact preview_id displayed in the reviewed scan-preview")
     scan.add_argument("--full", action="store_true",
                       help="Re-hash every supported file instead of using size/mtime fast checks")
 
@@ -126,6 +129,19 @@ def main(argv=None):
         if args.command == "db-info":
             _json_print({"database": db_path, "source_library_is_separate": True})
             return 0
+        if args.command == "setup-status":
+            roots = library.list_library_roots(include_disabled=True)
+            enabled = [root for root in roots if root["enabled"]]
+            _json_print({
+                "database": db_path,
+                "configured": bool(enabled),
+                "first_run_required": not bool(enabled),
+                "registered_root_count": len(roots),
+                "enabled_root_count": len(enabled),
+                "next_action": "ask_user_for_model_library_path" if not enabled
+                               else "show_registered_model_libraries",
+            })
+            return 0
         if args.command == "root-add":
             _json_print(library.register_library_root(
                 args.path, label=args.label, scan_mode=args.scan_mode,
@@ -150,7 +166,8 @@ def main(argv=None):
             return 0
         if args.command == "scan":
             _json_print(library.scan_library_root(
-                args.root_id, confirm=args.confirm, full=args.full,
+                args.root_id, confirm=args.confirm, preview_id=args.preview_id,
+                full=args.full,
             ))
             return 0
         if args.command == "search":
@@ -172,6 +189,7 @@ def main(argv=None):
             "status": "failed",
             "error_type": type(exc).__name__,
             "message": str(exc),
+            "details": getattr(exc, "details", {}),
         })
         return 1
     finally:
