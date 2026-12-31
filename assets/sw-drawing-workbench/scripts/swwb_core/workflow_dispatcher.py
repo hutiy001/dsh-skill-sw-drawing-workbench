@@ -17,6 +17,7 @@ class WorkflowWorkerAdapter(object):
         "BUILD_ASSEMBLY_RECIPE": "build_assembly_recipe",
         "BUILD_FEATURE_GRAPH_PART": "build_feature_graph_part",
         "VALIDATE_ASSEMBLY_QUALITY": "validate_assembly_quality",
+        "PLAN_ASSEMBLY_REPAIRS": "plan_assembly_repairs",
     }
 
     def __init__(self, store, engine, supervisor, worker_id):
