@@ -53,6 +53,15 @@ class PhaseDTests(unittest.TestCase):
         stored = self.search.list_candidates()
         self.assertEqual(stored[0]["candidate_id"], candidate["candidate_id"])
         self.assertEqual(stored[0]["review_status"], "PENDING_REVIEW")
+        self.search.review_license(candidate["candidate_id"], "REVIEW_REQUIRED",
+                                   "https://vendor.example/license", "human:reviewer",
+                                   "Terms need a separate review")
+        history = self.store.connection.execute(
+            "SELECT license_state,evidence_ref,reviewer FROM online_model_license_reviews "
+            "WHERE candidate_id=?", (candidate["candidate_id"],)
+        ).fetchone()
+        self.assertEqual(history["license_state"], "REVIEW_REQUIRED")
+        self.assertEqual(history["reviewer"], "human:reviewer")
 
     def test_provider_payload_cannot_forge_trust_tier(self):
         class ForgedProvider(FixtureProvider):
@@ -118,6 +127,19 @@ class PhaseDTests(unittest.TestCase):
         with self.assertRaises(WorkbenchError) as caught:
             manager.download_candidate(candidate_id)
         self.assertEqual(caught.exception.detail.code, "DOWNLOAD_REDIRECT_HOST_FORBIDDEN")
+
+    def test_download_enforces_byte_limit(self):
+        candidate_id = self.search.search("EG-15-400")["candidates"][0]["candidate_id"]
+        self.search.review_license(candidate_id, "ALLOWED_FOR_LOCAL_CAD",
+                                   "LIC-EVIDENCE-LIMIT", "human:reviewer")
+        manager = CADDownloadManager(
+            self.store, os.path.join(self.root, "quarantine"),
+            transport=lambda url, limit: {"content": b"X" * 20, "final_url": url},
+            max_bytes=10,
+        )
+        with self.assertRaises(WorkbenchError) as caught:
+            manager.download_candidate(candidate_id)
+        self.assertEqual(caught.exception.detail.code, "DOWNLOAD_TOO_LARGE")
 
     def test_download_rejects_invalid_step_payload(self):
         candidate_id = self.search.search("EG-15-400")["candidates"][0]["candidate_id"]
