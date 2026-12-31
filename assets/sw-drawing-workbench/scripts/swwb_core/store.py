@@ -163,6 +163,51 @@ class WorkbenchStore:
                 CREATE INDEX IF NOT EXISTS idx_library_scan_runs_root
                     ON library_scan_runs(root_id, created_at);
 
+                CREATE TABLE IF NOT EXISTS online_model_candidates (
+                    candidate_id TEXT PRIMARY KEY,
+                    provider_id TEXT NOT NULL,
+                    source_tier TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    manufacturer TEXT NOT NULL DEFAULT '',
+                    part_number TEXT NOT NULL DEFAULT '',
+                    product_url TEXT NOT NULL,
+                    cad_download_url TEXT,
+                    cad_format TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    dimensions_json TEXT NOT NULL DEFAULT '{}',
+                    license_state TEXT NOT NULL DEFAULT 'UNKNOWN'
+                        CHECK(license_state IN ('UNKNOWN','REVIEW_REQUIRED','ALLOWED_FOR_LOCAL_CAD','RESTRICTED')),
+                    license_summary TEXT NOT NULL DEFAULT '',
+                    license_evidence_ref TEXT NOT NULL DEFAULT '',
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    search_query TEXT NOT NULL,
+                    review_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW'
+                        CHECK(review_status IN ('PENDING_REVIEW','REVIEW_REQUIRED','LICENSE_APPROVED','REJECTED','DOWNLOADED_QUARANTINED')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_online_candidates_review
+                    ON online_model_candidates(review_status, source_tier, created_at);
+                CREATE INDEX IF NOT EXISTS idx_online_candidates_part
+                    ON online_model_candidates(manufacturer, part_number);
+
+                CREATE TABLE IF NOT EXISTS online_model_downloads (
+                    download_id TEXT PRIMARY KEY,
+                    candidate_id TEXT NOT NULL REFERENCES online_model_candidates(candidate_id),
+                    status TEXT NOT NULL CHECK(status IN ('STAGED_QUARANTINED','REJECTED','REMOVED')),
+                    staged_path TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL CHECK(size_bytes > 0),
+                    final_url TEXT NOT NULL,
+                    format TEXT NOT NULL,
+                    license_evidence_ref TEXT NOT NULL,
+                    error_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_online_download_candidate
+                    ON online_model_downloads(candidate_id, created_at);
+
                 CREATE TABLE IF NOT EXISTS asset_revisions (
                     asset_revision_id TEXT PRIMARY KEY,
                     asset_id TEXT NOT NULL REFERENCES assets(asset_id),
