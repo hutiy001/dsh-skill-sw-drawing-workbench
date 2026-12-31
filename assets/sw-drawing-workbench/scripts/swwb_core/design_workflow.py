@@ -384,10 +384,35 @@ class DesignWorkflowPlanner(object):
                     "payload": copy.deepcopy(assembly_execution),
                 },
             })
+            quality_id = "assembly.03.validate_assembly_quality"
+            report_path = os.path.join(
+                os.path.dirname(os.path.abspath(assembly_execution["output_path"])),
+                "review", "assembly_quality.json",
+            )
+            tasks.append({
+                "task_id": quality_id, "component_id": "ASSEMBLY",
+                "sequence": 3, "kind": "VALIDATE_ASSEMBLY_QUALITY",
+                "title": "Run read-only SolidWorks interference, component constraint and mate feature diagnostics",
+                "depends_on": [build_id],
+                "approval_required": True,
+                "state": "BLOCKED_PENDING_APPROVAL",
+                "execution_state": "PLAN_ONLY",
+                "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+                "worker_request": {
+                    "operation": "validate_assembly_quality",
+                    "payload": {
+                        "assembly_path": os.path.abspath(assembly_execution["output_path"]),
+                        "report_path": report_path,
+                        "allowed_roots": copy.deepcopy(assembly_execution["allowed_roots"]),
+                    },
+                },
+            })
             assembly_plan = {
                 "assembly_id": design_id + ".assembly",
                 "review_task_id": review_id,
                 "build_task_id": build_id,
+                "quality_task_id": quality_id,
+                "quality_report_path": report_path,
                 "depends_on_component_tasks": upstream,
                 "execution_state": "PLAN_ONLY",
                 "machine_validation_state": "MACHINE_VALIDATION_PENDING",
@@ -397,10 +422,14 @@ class DesignWorkflowPlanner(object):
                     "all_declared_mates_created",
                     "exactly_one_fixed_base",
                     "saved_assembly_reopened_from_disk",
+                    "native_interference_detection_completed",
+                    "component_constraint_status_captured",
+                    "mate_feature_errors_captured",
+                    "quality_report_persisted_with_provenance",
                 ],
                 "deferred_acceptance": [
-                    "interference_detection",
-                    "remaining_degrees_of_freedom",
+                    "exact_motion_study_degrees_of_freedom",
+                    "motion_analysis_redundant_mate_solver",
                     "interface_fit_and_tolerance",
                     "manufacturability",
                 ],
