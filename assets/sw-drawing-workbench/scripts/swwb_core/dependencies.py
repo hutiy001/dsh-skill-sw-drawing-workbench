@@ -22,10 +22,18 @@ class DependencyGraph:
         if upstream_id == downstream_id:
             raise WorkbenchError("DEPENDENCY_CYCLE", "A node cannot depend on itself",
                                  category=ErrorCategory.VALIDATION)
-        if not self._node_exists(upstream_id) or not self._node_exists(downstream_id):
+        upstream = (self.store.get_row("artifacts", "artifact_id", upstream_id)
+                    or self.store.get_row("evidence", "evidence_id", upstream_id))
+        downstream = (self.store.get_row("artifacts", "artifact_id", downstream_id)
+                      or self.store.get_row("evidence", "evidence_id", downstream_id))
+        if not upstream or not downstream:
             raise WorkbenchError("DEPENDENCY_NODE_NOT_FOUND",
                                  "Both dependency nodes must already be registered",
                                  category=ErrorCategory.INPUT)
+        if upstream["project_id"] != downstream["project_id"]:
+            raise WorkbenchError("DEPENDENCY_PROJECT_MISMATCH",
+                                 "Cross-project dependency edges are forbidden",
+                                 category=ErrorCategory.VALIDATION)
         with self.store.transaction():
             cycle = self.store.connection.execute(
                 "WITH RECURSIVE reach(node) AS ("
