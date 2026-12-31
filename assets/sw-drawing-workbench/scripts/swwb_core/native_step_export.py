@@ -1,0 +1,67 @@
+"""Native STEP export planning and output-manifest validation."""
+from __future__ import absolute_import
+
+import hashlib
+import os
+
+class NativeStepExportError(ValueError):
+    def __init__(self, code, message):
+        ValueError.__init__(self, message)
+        self.code = code
+
+
+class NativeStepExportService(object):
+    def plan(self, request, allowed_roots):
+        if not isinstance(request, dict):
+            raise NativeStepExportError("STEP_EXPORT_REQUEST_INVALID", "Request must be an object")
+        for key in ("source_revision_id", "source_file_id", "source_path",
+                    "source_hash", "configuration", "output_dir", "output_name",
+                    "units", "export_options"):
+            if request.get(key) is None or request.get(key) == "":
+                raise NativeStepExportError("STEP_EXPORT_FIELDS_REQUIRED", "Missing field: " + key)
+        if request["units"] != "mm":
+            raise NativeStepExportError("STEP_EXPORT_UNITS_UNSUPPORTED", "Only explicit mm export is supported")
+        if not os.path.isfile(request["source_path"]) or not os.path.isdir(request["output_dir"]):
+            raise NativeStepExportError("STEP_EXPORT_PATH_INVALID", "Source or output directory is missing")
+        output_dir = os.path.realpath(request["output_dir"])
+        if not any(os.path.commonpath([os.path.realpath(root), output_dir]) ==
+                   os.path.realpath(root) for root in allowed_roots):
+            raise NativeStepExportError("STEP_EXPORT_PATH_FORBIDDEN",
+                                        "Output directory is outside registered roots")
+        if os.path.basename(request["output_name"]) != request["output_name"]:
+            raise NativeStepExportError("STEP_EXPORT_NAME_INVALID", "Output name must be a plain filename")
+        output_path = os.path.join(output_dir, request["output_name"])
+        if os.path.exists(output_path):
+            raise NativeStepExportError("STEP_EXPORT_OUTPUT_EXISTS", "Refusing to overwrite existing output")
+        return {
+            "plan_version": "1.0", "source_revision_id": request["source_revision_id"],
+            "source_file_id": request["source_file_id"],
+            "source_path": os.path.realpath(request["source_path"]),
+            "source_hash": request["source_hash"],
+            "configuration": request["configuration"], "units": "mm",
+            "export_options": dict(request["export_options"]),
+            "output_path": output_path, "execution_state": "PLAN_ONLY",
+            "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+            "overwrite": False,
+        }
+
+    def validate_worker_output(self, output_path, source_hash, worker_result):
+        if not isinstance(worker_result, dict) or worker_result.get("status") != "STEP_EXPORTED":
+            raise NativeStepExportError("STEP_EXPORT_WORKER_UNCONFIRMED",
+                                        "Worker did not confirm STEP export")
+        if not os.path.isfile(output_path) or os.path.getsize(output_path) <= 0:
+            raise NativeStepExportError("STEP_EXPORT_OUTPUT_MISSING", "STEP output is missing or empty")
+        with open(output_path, "rb") as handle:
+            header = handle.read(4096)
+            digest = hashlib.sha256()
+            digest.update(header)
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if b"ISO-10303-21" not in header:
+            raise NativeStepExportError("STEP_EXPORT_SIGNATURE_INVALID", "STEP Part 21 signature not found")
+        return {
+            "source_hash": source_hash, "output_hash": "sha256:" + digest.hexdigest(),
+            "output_size": os.path.getsize(output_path), "format": "STEP",
+            "verification_state": "EXPORT_INTEGRITY_CHECKED_NOT_ENGINEERING_VERIFIED",
+            "worker_metadata": dict(worker_result),
+        }
