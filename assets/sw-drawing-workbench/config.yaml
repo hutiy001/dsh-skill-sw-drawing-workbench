@@ -165,6 +165,8 @@ part_intelligence:
     edit_scope: "EXPLICIT_NAMED_DRIVING_DIMENSIONS_ONLY"
     require_expected_current_baseline: true
     require_engineering_min_max_bounds: true
+    require_explicit_active_configuration: true
+    allowed_dimension_types: ["LINEAR"]
     dimension_unit: "mm"
     target_must_be_finite_positive: true
     output_inside_registered_root_only: true
