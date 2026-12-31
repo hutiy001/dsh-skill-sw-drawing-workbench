@@ -81,6 +81,9 @@ class ReferenceRebindService(object):
                 candidate.get("stable_feature_node_id") == descriptor.get("stable_feature_node_id")
                 and candidate.get("source_file_hash") == descriptor["source_file_hash"]
                 and candidate.get("source_revision_id") == descriptor["source_revision_id"]
+                and candidate.get("configuration") == descriptor["configuration"]
+                and candidate.get("geometric_class") == descriptor["geometric_class"]
+                and candidate.get("semantic_role") == descriptor["semantic_role"]
                 and candidate.get("geometry_signature") == descriptor["geometry_signature"]
             )
             ranked.append({
