@@ -464,11 +464,25 @@ class AssetLibrary:
         result = {}
         for revision_id in revision_ids:
             rows = self.store.connection.execute(
-                "SELECT file_id,content_hash,status FROM physical_files WHERE asset_revision_id=?",
+                "SELECT file_id,content_hash,status,path FROM physical_files "
+                "WHERE asset_revision_id=? AND status='ACTIVE' ORDER BY file_id",
                 (revision_id,),
             ).fetchall()
             result[revision_id] = [dict(row) for row in rows]
         return result
+
+    def _source_snapshot_current(self, snapshot):
+        for revision_id, files in snapshot.items():
+            for item in files:
+                if item.get("status") != "ACTIVE":
+                    return False
+                try:
+                    path = self._resolve_allowed_file(item["path"])
+                except WorkbenchError:
+                    return False
+                if _sha256_file(path) != item.get("content_hash"):
+                    return False
+        return True
 
     def plan_derivation(self, derivation_id, parent_asset_revision_id, child_asset_id,
                         child_asset_revision_id, child_name, operation_plan,
@@ -565,9 +579,11 @@ class AssetLibrary:
             raise WorkbenchError("ASSET_REFERENCE_MAP_INVALID", "reference_map must be an object",
                                  category=ErrorCategory.INPUT)
         closure = json.loads(derivation["dependency_closure_json"])
-        if self._source_hashes(closure) != json.loads(derivation["source_hashes_json"]):
+        source_snapshot = json.loads(derivation["source_hashes_json"])
+        if (self._source_hashes(closure) != source_snapshot
+                or not self._source_snapshot_current(source_snapshot)):
             raise WorkbenchError("ASSET_DERIVATION_SOURCE_CHANGED",
-                                 "A source file changed after the derivation plan was created",
+                                 "A source file changed or became unavailable after the derivation plan was created",
                                  category=ErrorCategory.VALIDATION)
         if set(reference_map) != set(closure):
             raise WorkbenchError("ASSET_DEPENDENCY_CLOSURE_INCOMPLETE",
@@ -651,6 +667,12 @@ class AssetLibrary:
         if not isinstance(validation_evidence_ids, list) or not validation_evidence_ids:
             raise WorkbenchError("ASSET_DERIVATION_VALIDATION_MISSING",
                                  "At least one independent validation evidence record is required",
+                                 category=ErrorCategory.VALIDATION)
+        source_snapshot = json.loads(derivation["source_hashes_json"])
+        if (self._source_hashes(json.loads(derivation["dependency_closure_json"])) != source_snapshot
+                or not self._source_snapshot_current(source_snapshot)):
+            raise WorkbenchError("ASSET_DERIVATION_SOURCE_CHANGED",
+                                 "A source file changed or became unavailable before derivation completion",
                                  category=ErrorCategory.VALIDATION)
         rebind = self.store.get_row("evidence", "evidence_id", derivation["rebind_evidence_ref"])
         rebind_result = json.loads(rebind["result_json"]) if rebind else {}
