@@ -20,6 +20,20 @@ def main(path, unit):
         edges = shape.Edges()
         vertices = shape.Vertices()
         valid = bool(shape.isValid())
+        cylinder_groups = {}
+        for face in faces:
+            try:
+                if str(face.geomType()).upper() != "CYLINDER":
+                    continue
+                diameter = round(float(face.radius()) * 2.0, 3)
+                if diameter > 0:
+                    cylinder_groups[diameter] = cylinder_groups.get(diameter, 0) + 1
+            except Exception:
+                continue
+        interfaces = [
+            {"kind": "CYLINDRICAL_SURFACE", "diameter_mm": diameter, "count": count}
+            for diameter, count in sorted(cylinder_groups.items())
+        ]
         return {
             "geometry_status": "GEOMETRY_VALID" if valid else "GEOMETRY_INVALID",
             "shape_type": str(shape.ShapeType()),
@@ -38,6 +52,11 @@ def main(path, unit):
             "topology": {
                 "solid_count": len(solids), "face_count": len(faces),
                 "edge_count": len(edges), "vertex_count": len(vertices),
+            },
+            "interfaces": interfaces,
+            "feature_summary": {
+                "cylindrical_surface_count": sum(cylinder_groups.values()),
+                "native_feature_tree_available": False,
             },
             "kernel": {
                 "name": "OpenCascade via CadQuery",
