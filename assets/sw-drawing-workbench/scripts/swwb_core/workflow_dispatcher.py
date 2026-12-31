@@ -32,6 +32,8 @@ class WorkflowWorkerAdapter(object):
         """Execute a claim returned by WorkflowEngine.claim_task exactly once."""
         if not isinstance(claim, dict) or not claim.get("attempt_id"):
             raise ValueError("A live D3-F task claim is required")
+        if claim.get("worker_id") and claim["worker_id"] != self.worker_id:
+            raise ValueError("Claim belongs to a different worker identity")
         task_id = claim["task_id"]
         run = self.engine.get_run(run_id)
         task_plan = next((item for item in run["plan"].get("tasks", [])
