@@ -17,7 +17,7 @@ from swwb_core.worker_protocol import (
 )
 
 MAX_LOG_CHARS = 32 * 1024
-SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part", "validate_assembly_quality"))
+SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part", "validate_assembly_quality", "plan_assembly_repairs"))
 
 
 def _response(request_id, status, result=None, error=None):
@@ -121,6 +121,57 @@ def _validate_build_payload(payload):
                 or os.path.splitext(component_path)[1].lower() != ".sldprt"):
             raise ValueError("Every assembly component must be an existing .SLDPRT file")
     return recipe_path, output_path, roots, approval, context, assembly_contract
+
+
+def _validate_repair_plan_payload(payload):
+    roots = payload.get("allowed_roots")
+    if not isinstance(roots, list) or not roots:
+        raise ValueError("allowed_roots must be a non-empty list")
+    assembly_path = _path_in_roots(payload.get("assembly_path"), roots, True)
+    report_path = _path_in_roots(payload.get("quality_report_path"), roots, True)
+    if not os.path.isfile(assembly_path) or os.path.splitext(assembly_path)[1].lower() != ".sldasm":
+        raise ValueError("assembly_path must be an existing .SLDASM file")
+    if not os.path.isfile(report_path) or os.path.splitext(report_path)[1].lower() != ".json":
+        raise ValueError("quality_report_path must be an existing .json file")
+    output_path = payload.get("output_path")
+    if not isinstance(output_path, str) or not output_path.strip():
+        raise ValueError("output_path is required")
+    output_path = os.path.abspath(output_path)
+    _path_in_roots(os.path.dirname(output_path), roots, False)
+    if os.path.splitext(output_path)[1].lower() != ".json":
+        raise ValueError("output_path must end in .json")
+    if os.path.exists(output_path):
+        raise ValueError("Refusing to overwrite an existing repair plan")
+    policy = payload.get("policy", {})
+    if not isinstance(policy, dict):
+        raise ValueError("policy must be an object")
+    return assembly_path, report_path, output_path, policy
+
+
+def _run_repair_plan(payload):
+    assembly_path, report_path, output_path, policy = _validate_repair_plan_payload(payload)
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import assembly_repair_planner
+    plan = assembly_repair_planner.create_repair_plan(
+        assembly_path, report_path, output_path, policy,
+    )
+    if not os.path.isfile(output_path) or os.path.getsize(output_path) <= 0:
+        return "FAILED", {"plan": plan}, {
+            "code": "ASSEMBLY_REPAIR_PLAN_MISSING",
+            "message": "G6 planner did not persist its plan artifact",
+        }
+    return "SUCCEEDED", {
+        "plan": plan,
+        "artifact": {
+            "path": output_path,
+            "sha256": _sha256_file(output_path),
+            "size_bytes": os.path.getsize(output_path),
+            "document_type": "JSON",
+            "execution_state": "PLAN_ONLY",
+        },
+    }, None
 
 
 def _validate_assembly_quality_payload(payload):
@@ -444,6 +495,8 @@ def dispatch(request):
             status, result, error = _run_feature_graph_part(request["payload"])
         elif operation == "validate_assembly_quality":
             status, result, error = _run_assembly_quality(request["payload"])
+        elif operation == "plan_assembly_repairs":
+            status, result, error = _run_repair_plan(request["payload"])
         else:
             status, result, error = "BLOCKED", {}, {
                 "code": "WORKER_OPERATION_UNSUPPORTED",
