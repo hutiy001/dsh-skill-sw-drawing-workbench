@@ -1,0 +1,155 @@
+"""D3-G4 assembly recipe and workflow planning tests; never invokes SolidWorks."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+SCRIPTS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
+
+from swwb_core.assembly_validation import AssemblyRecipeError, validate_assembly_recipe
+from swwb_core.design_workflow import DesignWorkflowError, DesignWorkflowPlanner
+
+
+def recipe(root):
+    base = os.path.join(root, "base.SLDPRT")
+    shaft = os.path.join(root, "shaft.SLDPRT")
+    for path in (base, shaft):
+        with open(path, "wb") as handle:
+            handle.write(b"fixture")
+    return {
+        "base": {"path": base},
+        "components": [{"name": "shaft-1", "path": shaft,
+                        "origin": [0, 0, 0], "rotation": [0, 0, 0]}],
+        "mates": [{
+            "label": "shaft-to-base", "type": "concentric", "align": "closest",
+            "entities": [
+                {"component": "base", "entity": "CYLZ:5@0,0,10"},
+                {"component": "shaft-1", "entity": "CYLZ:5@0,0,0"},
+            ],
+        }],
+    }
+
+
+def design_request(root):
+    return {
+        "design_id": "assembly-g4",
+        "design_input": {
+            "approval_status": "APPROVED",
+            "requirements": [{"id": "REQ-1", "text": "Assemble the approved components"}],
+        },
+        "components": [
+            {"component_id": "base", "name": "Base", "depends_on": []},
+            {"component_id": "shaft", "name": "Shaft", "depends_on": ["base"]},
+        ],
+        "assembly_execution": {
+            "recipe_path": os.path.join(root, "recipe.json"),
+            "output_path": os.path.join(root, "run-001", "assembly.SLDASM"),
+            "allowed_roots": [root],
+        },
+    }
+
+
+class AssemblyRecipeValidationTests(unittest.TestCase):
+    def test_valid_recipe_normalizes_component_and_mate_contract(self):
+        with tempfile.TemporaryDirectory() as root:
+            result = validate_assembly_recipe(recipe(root), [root], require_files=True)
+            self.assertEqual(result["component_count"], 2)
+            self.assertEqual(result["mates_count"], 1)
+            self.assertIn("exactly_one_fixed_base", result["native_validation_scope"])
+
+    def test_unsupported_native_mate_type_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            value = recipe(root)
+            value["mates"][0]["type"] = "tangent"
+            with self.assertRaises(AssemblyRecipeError) as caught:
+                validate_assembly_recipe(value, [root], require_files=True)
+            self.assertEqual(caught.exception.code, "ASSEMBLY_MATE_TYPE_UNSUPPORTED")
+
+    def test_unknown_component_reference_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            value = recipe(root)
+            value["mates"][0]["entities"][1]["component"] = "missing"
+            with self.assertRaises(AssemblyRecipeError) as caught:
+                validate_assembly_recipe(value, [root], require_files=True)
+            self.assertEqual(caught.exception.code, "ASSEMBLY_MATE_COMPONENT_UNKNOWN")
+
+    def test_mate_cannot_reference_same_component_twice(self):
+        with tempfile.TemporaryDirectory() as root:
+            value = recipe(root)
+            value["mates"][0]["entities"][1]["component"] = "base"
+            with self.assertRaises(AssemblyRecipeError) as caught:
+                validate_assembly_recipe(value, [root], require_files=True)
+            self.assertEqual(caught.exception.code, "ASSEMBLY_MATE_SELF_REFERENCE")
+
+    def test_duplicate_component_labels_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            value = recipe(root)
+            value["components"][0]["name"] = "base"
+            with self.assertRaises(AssemblyRecipeError) as caught:
+                validate_assembly_recipe(value, [root], require_files=True)
+            self.assertEqual(caught.exception.code, "ASSEMBLY_COMPONENT_LABEL_DUPLICATE")
+
+    def test_malformed_entity_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            value = recipe(root)
+            value["mates"][0]["entities"][0]["entity"] = "CYLZ:bad@0,0,0"
+            with self.assertRaises(AssemblyRecipeError):
+                validate_assembly_recipe(value, [root], require_files=True)
+
+    def test_part_path_escape_rejected(self):
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
+            value = recipe(root)
+            outside_part = os.path.join(outside, "outside.SLDPRT")
+            with open(outside_part, "wb") as handle:
+                handle.write(b"fixture")
+            value["components"][0]["path"] = outside_part
+            with self.assertRaises(AssemblyRecipeError) as caught:
+                validate_assembly_recipe(value, [root], require_files=True)
+            self.assertEqual(caught.exception.code, "ASSEMBLY_PATH_OUTSIDE_ALLOWED_ROOTS")
+
+    def test_distance_mate_accepts_nonnegative_value_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            value = recipe(root)
+            value["mates"][0]["type"] = "distance"
+            value["mates"][0]["value"] = 12.5
+            self.assertEqual(validate_assembly_recipe(value, [root], True)["mates_count"], 1)
+            value["mates"][0]["value"] = -1
+            with self.assertRaises(AssemblyRecipeError):
+                validate_assembly_recipe(value, [root], True)
+
+
+class AssemblyWorkflowPlanningTests(unittest.TestCase):
+    def test_assembly_tasks_depend_on_every_component_final_task(self):
+        with tempfile.TemporaryDirectory() as root:
+            plan = DesignWorkflowPlanner().plan(design_request(root))
+            tasks = {task["task_id"]: task for task in plan["tasks"]}
+            assembly = plan["assembly"]
+            build = tasks[assembly["build_task_id"]]
+            review = tasks[assembly["review_task_id"]]
+            final_ids = {item["final_task_id"] for item in plan["components"]}
+            self.assertEqual(set(review["depends_on"]), final_ids)
+            self.assertEqual(build["depends_on"], [review["task_id"]])
+            self.assertEqual(build["worker_request"]["operation"], "build_assembly_recipe")
+            self.assertEqual(plan["execution_state"], "PLAN_ONLY")
+            self.assertEqual(build["state"], "BLOCKED_PENDING_APPROVAL")
+
+    def test_invalid_recipe_or_output_extension_rejected_at_planning(self):
+        with tempfile.TemporaryDirectory() as root:
+            request = design_request(root)
+            request["assembly_execution"]["output_path"] = os.path.join(root, "bad.step")
+            with self.assertRaises(DesignWorkflowError) as caught:
+                DesignWorkflowPlanner().plan(request)
+            self.assertEqual(caught.exception.code, "DESIGN_ASSEMBLY_OUTPUT_EXTENSION_INVALID")
+
+    def test_assembly_plan_is_deterministic(self):
+        with tempfile.TemporaryDirectory() as root:
+            request = design_request(root)
+            planner = DesignWorkflowPlanner()
+            self.assertEqual(planner.plan(request), planner.plan(request))
+
+
+if __name__ == "__main__":
+    unittest.main()
