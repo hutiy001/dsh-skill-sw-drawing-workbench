@@ -404,6 +404,11 @@ class AssetLibrary:
             root_id, exclude_dirs=exclude_dirs, persist=False,
         )
         if current_preview["manifest_fingerprint"] != approved_preview.get("manifest_fingerprint"):
+            with self.store.transaction():
+                self.store.connection.execute(
+                    "UPDATE library_scan_runs SET status='FAILED' WHERE scan_id=? AND status='PREVIEWED'",
+                    (preview_id,),
+                )
             refreshed_preview = self.preview_library_scan(
                 root_id, exclude_dirs=exclude_dirs, persist=True,
             )
