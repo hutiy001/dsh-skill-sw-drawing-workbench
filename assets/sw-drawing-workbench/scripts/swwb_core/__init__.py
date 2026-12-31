@@ -21,6 +21,13 @@ from .part_reuse import PartReuseService
 from .library_geometry import GeometryFingerprintService, SolidWorksNativePartBackend
 from .native_part_pipeline import NativePartDerivationService, validate_dimension_changes
 from .partforge_pipeline import PartForgeGenerationService
+from .feature_graph import (FeatureGraphError, FeatureGraphValidator, FeatureGraphPlanner, FeatureGraphSerializer)
+from .reference_rebind import ReferenceRebindError, ReferenceRebindService
+from .engineering_acceptance import EngineeringAcceptanceService
+from .fmea import generate_fmea
+from .feature_edit_pipeline import FeatureEditPlanError, FeatureEditPlanner
+from .native_step_export import NativeStepExportError, NativeStepExportService
+from .worker_protocol import WorkerProtocolError, create_worker_request, validate_worker_response
 
 __all__ = [
     "API_VERSION",
@@ -54,6 +61,21 @@ __all__ = [
     "SolidWorksNativePartBackend",
     "NativePartDerivationService",
     "PartForgeGenerationService",
+    "FeatureGraphError",
+    "FeatureGraphValidator",
+    "FeatureGraphPlanner",
+    "FeatureGraphSerializer",
+    "ReferenceRebindError",
+    "ReferenceRebindService",
+    "EngineeringAcceptanceService",
+    "generate_fmea",
+    "FeatureEditPlanError",
+    "FeatureEditPlanner",
+    "NativeStepExportError",
+    "NativeStepExportService",
+    "WorkerProtocolError",
+    "create_worker_request",
+    "validate_worker_response",
     "validate_dimension_changes",
     "sha256_file",
 ]
