@@ -13,6 +13,7 @@ from swwb_core.feature_graph import (
     FeatureGraphError, FeatureGraphPlanner, FeatureGraphValidator,
 )
 import solidworks_worker
+import solidworks_feature_executor as native_executor
 
 
 def valid_graph():
@@ -104,6 +105,112 @@ class FeatureGraphG2ValidationTests(unittest.TestCase):
             self.validator.validate(graph)
         self.assertEqual(caught.exception.code, "FEATURE_GRAPH_GEOMETRY_NOT_ALLOWED")
 
+
+class _FakeFeature(object):
+    def __init__(self):
+        self.Name = "Sketch1"
+
+
+class _FakeSketchManager(object):
+    def __init__(self):
+        self.calls = []
+    def InsertSketch(self, value):
+        self.calls.append(("InsertSketch", value))
+    def CreateCenterRectangle(self, *args):
+        self.calls.append(("CreateCenterRectangle", args))
+        return object()
+    def CreateCircleByRadius(self, *args):
+        self.calls.append(("CreateCircleByRadius", args))
+        return object()
+
+
+class _FakeExtension(object):
+    def __init__(self):
+        self.selected = []
+    def SelectByID2(self, *args):
+        self.selected.append(args)
+        return True
+
+
+class _FakeFeatureManager(object):
+    def __init__(self):
+        self.calls = []
+    def FeatureExtrusion2(self, *args):
+        self.calls.append(("extrude", args))
+        return _FakeFeature()
+    def FeatureCut3(self, *args):
+        self.calls.append(("cut", args))
+        return _FakeFeature()
+
+
+class _FakeNativeDoc(object):
+    def __init__(self):
+        self.SketchManager = _FakeSketchManager()
+        self.Extension = _FakeExtension()
+        self.FeatureManager = _FakeFeatureManager()
+        self.clears = 0
+        self.rebuilds = 0
+    def ClearSelection2(self, value):
+        self.clears += 1
+    def FeatureByPositionReverse(self, index):
+        return _FakeFeature()
+    def ForceRebuild3(self, value):
+        self.rebuilds += 1
+        return True
+    def EditRebuild3(self):
+        return True
+
+
+class NativeFeatureExecutorUnitTests(unittest.TestCase):
+    def setUp(self):
+        self.doc = _FakeNativeDoc()
+
+    def test_rectangle_sketch_is_created_and_stably_named(self):
+        node = {
+            "id": "profile-main", "geometry": {
+                "plane": "Front Plane",
+                "profile": {"type": "rectangle", "width_mm": 40,
+                            "height_mm": 20, "center_mm": [0, 0]},
+            },
+        }
+        result = native_executor._create_sketch(self.doc, node)
+        self.assertEqual(result["status"], "SUCCEEDED")
+        self.assertEqual(self.doc.SketchManager.calls[0][0], "InsertSketch")
+        self.assertEqual(self.doc.SketchManager.calls[1][0], "CreateCenterRectangle")
+        self.assertEqual(self.doc.SketchManager.calls[-1], ("InsertSketch", True))
+
+    def test_circle_sketch_uses_mm_to_metre_conversion(self):
+        node = {
+            "id": "profile-round", "geometry": {
+                "plane": "Top Plane",
+                "profile": {"type": "circle", "diameter_mm": 20,
+                            "center_mm": [0, 0]},
+            },
+        }
+        native_executor._create_sketch(self.doc, node)
+        call = next(item for item in self.doc.SketchManager.calls
+                    if item[0] == "CreateCircleByRadius")
+        self.assertAlmostEqual(call[1][-1], 0.01)
+
+    def test_extrude_selects_named_sketch_and_converts_depth(self):
+        node = {"id": "boss-main",
+                "parameters": {"depth": {"value": 12, "unit": "mm"}}}
+        result = native_executor._create_feature(
+            self.doc, node, "extrude", "profile-main")
+        self.assertEqual(result["status"], "SUCCEEDED")
+        self.assertEqual(self.doc.Extension.selected[0][0], "profile-main")
+        args = self.doc.FeatureManager.calls[0][1]
+        self.assertAlmostEqual(args[5], 0.012)
+        self.assertEqual(self.doc.rebuilds, 1)
+
+    def test_cut_extrude_uses_native_cut_api(self):
+        node = {"id": "cut-main",
+                "parameters": {"depth": {"value": 5, "unit": "mm"}}}
+        result = native_executor._create_feature(
+            self.doc, node, "cut_extrude", "profile-cut")
+        self.assertEqual(result["status"], "SUCCEEDED")
+        self.assertEqual(self.doc.FeatureManager.calls[0][0], "cut")
+        self.assertEqual(self.doc.Extension.selected[0][0], "profile-cut")
 
 class FeatureGraphWorkerBoundaryTests(unittest.TestCase):
     def setUp(self):
