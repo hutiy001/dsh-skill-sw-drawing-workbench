@@ -7,6 +7,7 @@ machine validation until an installation acceptance record exists.
 from __future__ import absolute_import
 
 import copy
+import os
 import re
 
 from .feature_graph import FeatureGraphError, FeatureGraphPlanner, FeatureGraphValidator
@@ -258,6 +259,31 @@ class DesignWorkflowPlanner(object):
             if normalized[-1]["criticality"] not in ("LOW", "NORMAL", "HIGH", "SAFETY_CRITICAL"):
                 _fail("DESIGN_CRITICALITY_INVALID", "Unsupported criticality", path)
         component_order = _validate_component_dependencies(normalized)
+        assembly_execution = request.get("assembly_execution")
+        if assembly_execution is not None:
+            if not isinstance(assembly_execution, dict):
+                _fail("DESIGN_ASSEMBLY_EXECUTION_INVALID",
+                      "assembly_execution must be an object")
+            required_assembly = ("recipe_path", "output_path", "allowed_roots")
+            if set(assembly_execution) != set(required_assembly):
+                _fail("DESIGN_ASSEMBLY_EXECUTION_FIELDS_REQUIRED",
+                      "assembly_execution requires exactly recipe_path, output_path and allowed_roots")
+            for key in ("recipe_path", "output_path"):
+                value = assembly_execution[key]
+                if not isinstance(value, str) or not value.strip():
+                    _fail("DESIGN_ASSEMBLY_PATH_INVALID",
+                          key + " must be a non-empty path", "assembly_execution." + key)
+            if os.path.splitext(assembly_execution["recipe_path"])[1].lower() != ".json":
+                _fail("DESIGN_ASSEMBLY_RECIPE_EXTENSION_INVALID",
+                      "recipe_path must end in .json")
+            if os.path.splitext(assembly_execution["output_path"])[1].lower() != ".sldasm":
+                _fail("DESIGN_ASSEMBLY_OUTPUT_EXTENSION_INVALID",
+                      "output_path must end in .SLDASM")
+            roots = assembly_execution["allowed_roots"]
+            if (not isinstance(roots, list) or not roots
+                    or any(not isinstance(root, str) or not root.strip() for root in roots)):
+                _fail("DESIGN_ASSEMBLY_ROOTS_INVALID",
+                      "allowed_roots must be a non-empty list of paths")
         reuse_results = reuse_results or {}
         if not isinstance(reuse_results, dict):
             _fail("DESIGN_REUSE_RESULT_INVALID", "reuse_results must be an object")
@@ -329,6 +355,56 @@ class DesignWorkflowPlanner(object):
                     if component.get("feature_graph") is not None else None
                 ),
             })
+        assembly_plan = None
+        if assembly_execution is not None:
+            upstream = sorted(final_task_by_component.values())
+            review_id = "assembly.01.review_assembly_plan"
+            build_id = "assembly.02.build_assembly_recipe"
+            tasks.append({
+                "task_id": review_id, "component_id": "ASSEMBLY",
+                "sequence": 1, "kind": "REVIEW_ASSEMBLY_PLAN",
+                "title": "Review component instances, interface references, mate types and assembly order",
+                "depends_on": upstream,
+                "approval_required": True,
+                "state": "BLOCKED_PENDING_APPROVAL",
+                "execution_state": "PLAN_ONLY",
+                "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+            })
+            tasks.append({
+                "task_id": build_id, "component_id": "ASSEMBLY",
+                "sequence": 2, "kind": "BUILD_ASSEMBLY_RECIPE",
+                "title": "Build and verify native SolidWorks assembly from approved recipe",
+                "depends_on": [review_id],
+                "approval_required": True,
+                "state": "BLOCKED_PENDING_APPROVAL",
+                "execution_state": "PLAN_ONLY",
+                "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+                "worker_request": {
+                    "operation": "build_assembly_recipe",
+                    "payload": copy.deepcopy(assembly_execution),
+                },
+            })
+            assembly_plan = {
+                "assembly_id": design_id + ".assembly",
+                "review_task_id": review_id,
+                "build_task_id": build_id,
+                "depends_on_component_tasks": upstream,
+                "execution_state": "PLAN_ONLY",
+                "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+                "native_acceptance": [
+                    "all_source_parts_present",
+                    "all_component_instances_inserted",
+                    "all_declared_mates_created",
+                    "exactly_one_fixed_base",
+                    "saved_assembly_reopened_from_disk",
+                ],
+                "deferred_acceptance": [
+                    "interference_detection",
+                    "remaining_degrees_of_freedom",
+                    "interface_fit_and_tolerance",
+                    "manufacturability",
+                ],
+            }
         for component in component_plans:
             component["dependent_components"] = sorted(
                 item["component_id"] for item in component_plans
@@ -340,6 +416,7 @@ class DesignWorkflowPlanner(object):
             "design_input_fingerprint": stable_fingerprint(brief),
             "component_order": component_order,
             "components": component_plans,
+            "assembly": assembly_plan,
             "tasks": tasks,
             "approval_policy": {
                 "require_approval_before_cad_mutation": True,

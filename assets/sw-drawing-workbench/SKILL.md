@@ -104,6 +104,12 @@ metadata:
 - G2 暂不宣称草图完全尺寸约束、任意方向切除交叠、完整几何尺寸/体积断言或 SolidWorks 2024 真机通过；这些必须在最终统一安装验收时检查。
 - D3-G2 详细设计见 `docs/architecture/V2.1-phase-D3G2-feature-graph-native-part-executor.md`。
 - D3-G3 原生零件只有在显式 Feature Graph `acceptance_criteria` 全部通过后才能标记为 VERIFIED；缺失指标、COM 读数不可用或任何尺寸超差均必须 fail-closed。
+- D3-G4 装配必须复用现有 `build_assembly.py` / `sw_native.py` 原生 COM 路径，不得新增平行装配执行器。AI 输出的装配配方始终是草案，必须先经过严格配方校验与独立装配计划审批。
+- 每条装配配合必须引用两个不同且存在的组件实例和可解析的圆柱/基准面实体；仅允许当前原生执行器实际实现的 concentric、distance、perpendicular、parallel 配合，禁止静默回退到 coincident。
+- 装配构建任务必须依赖所有零件最终任务及装配计划审批；worker 在启动 COM 前检查路径白名单、零件文件、配方引用和本次运行目录无旧产物。
+- 装配体保存后必须从不同路径复制并重新打开，核对组件数量、配合数量，并要求恰好一个固定基座。仅此代表结构装配验收，不代表干涉、自由度、配合稳定性或可制造性已验证。
+- D3-G4 详细设计见 `docs/architecture/V2.1-phase-D3G4-smart-assembly-engine.md`。
+
 - G3 支持实体数量、体积范围、X/Y/Z 包围盒范围、面数量及必需特征树名称检查。验收规则来自已批准设计输入，不得根据生成结果反向臆造。
 - 每个 G3 原生零件必须生成 `<part>.validation.json` 证据文件，包含模型/图纸哈希、测量指标、逐项检查、审批与工作流尝试来源。禁止覆盖已有零件或证据文件。
 - 几何验收失败的模型保留用于诊断，但生命周期标记为 `QUARANTINED`，不得登记为可复用的 VERIFIED 资产。
