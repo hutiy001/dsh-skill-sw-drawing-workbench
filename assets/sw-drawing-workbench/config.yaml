@@ -134,6 +134,27 @@ part_intelligence:
     fallback_to_feature_graph: true
     primitive_block_substitution_for_real_parts: false
     preserve_source_model: true
+  geometry_index:
+    enabled: true
+    formats: ["STEP", "SLDPRT"]
+    source_policy: "INDEXED_PHYSICAL_FILES_ONLY"
+    require_current_revision: true
+    require_hash_match: true
+    max_file_bytes: 524288000
+    idempotent_by: ["source_content_hash", "backend_id"]
+    fingerprint_status: "UNVERIFIED"
+    never_promote_asset: true
+    never_modify_source_file: true
+    step_backend: "CADQUERY_OPENCASCADE_ISOLATED_WORKER"
+    solidworks_backend: "SOLIDWORKS_2024_NATIVE_COM_ISOLATED_WORKER"
+    solidworks_timeout_seconds: 180
+    interface_semantics: "CYLINDRICAL_SURFACE_HINTS_NOT_HOLE_ASSERTIONS"
+  partforge_catalog:
+    discovery: "PYTHON_AST_LITERAL_METADATA"
+    import_partforge_module: false
+    require_build123d_for_catalog: false
+    classifier_is_advisory: true
+    automatic_forge_from_classifier: false
   online_catalog:
     role: "OPTIONAL_REFERENCE_ONLY"
     enabled_by_default: false
