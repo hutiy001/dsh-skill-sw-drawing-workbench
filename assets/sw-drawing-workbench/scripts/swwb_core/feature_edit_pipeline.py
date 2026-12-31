@@ -1,8 +1,29 @@
 """Offline feature-edit planning and guarded worker contract."""
 from __future__ import absolute_import
 
+import hashlib
 import math
 import os
+
+def _sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return "sha256:" + digest.hexdigest()
+
+
+def _inside_any_root(path, roots):
+    canonical = os.path.realpath(path)
+    for root in roots:
+        root = os.path.realpath(root)
+        try:
+            if os.path.commonpath([root, canonical]) == root:
+                return True
+        except ValueError:
+            continue
+    return False
+
 
 SUPPORTED_STRATEGIES = frozenset(("PARAMETER_UPDATE", "FEATURE_SUPPRESS",
                                   "REFERENCE_REBIND", "FEATURE_REBUILD"))
@@ -29,6 +50,13 @@ class FeatureEditPlanner(object):
             raise FeatureEditPlanError("FEATURE_EDIT_STRATEGY_UNSUPPORTED", "Unsupported edit strategy")
         if not os.path.isfile(request["source_path"]):
             raise FeatureEditPlanError("FEATURE_EDIT_SOURCE_MISSING", "Source file is missing")
+        source_path = os.path.realpath(request["source_path"])
+        if not _inside_any_root(source_path, allowed_roots):
+            raise FeatureEditPlanError("FEATURE_EDIT_SOURCE_PATH_FORBIDDEN",
+                                       "Source file is outside registered library roots")
+        if _sha256_file(source_path) != request["source_hash"]:
+            raise FeatureEditPlanError("FEATURE_EDIT_SOURCE_HASH_MISMATCH",
+                                       "Source file hash does not match the requested baseline")
         if not os.path.isdir(request["output_dir"]):
             raise FeatureEditPlanError("FEATURE_EDIT_OUTPUT_DIR_MISSING", "Output directory must exist")
         output_dir = os.path.realpath(request["output_dir"])
@@ -70,7 +98,7 @@ class FeatureEditPlanner(object):
             "plan_version": "1.0", "strategy": request["strategy"],
             "source_revision_id": request["source_revision_id"],
             "source_file_id": request["source_file_id"],
-            "source_path": os.path.realpath(request["source_path"]),
+            "source_path": source_path,
             "source_hash": request["source_hash"],
             "configuration": request["configuration"],
             "feature_node_id": request["feature_node_id"],
