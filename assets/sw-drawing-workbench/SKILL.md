@@ -43,6 +43,8 @@ metadata:
 > # 若用户明确允许同时检索未验证候选，再加 --include-unverified
 > ```
 >
+**V2.1 D3-B 本地几何索引与 PartForge 联动**：仅在用户已经注册并完成预览/确认扫描的模型库中，对索引数据库已有的当前版本 STEP/SLDPRT 文件生成几何指纹；不得直接遍历新路径。先校验文件哈希、文件状态和当前 revision，再启动隔离的 CadQuery/OpenCascade 或 SolidWorks 2024 COM worker。STEP/SLDPRT 分析只采集包络、体积、表面积、拓扑、特征树摘要和中性圆柱面提示；圆柱面不得直接等同于孔、螺纹孔或配合接口。几何/接口指纹均保持 UNVERIFIED，不能自动提升资产状态。原始文件不得保存或修改。命令：`$PY $T/scripts/part_intelligence.py index-geometry --format BOTH --limit 100`。STEP 需要可选 CadQuery 环境；SLDPRT 需要 Windows、SolidWorks 2024 和兼容 comtypes。若 worker 缺失或失败，记录为 SKIPPED，不影响其他文件。查看已有 PartForge 原型：`$PY $T/scripts/part_intelligence.py catalog`；建议原型：`$PY $T/scripts/part_intelligence.py classify --name "<零件名称>" --category "<类别>"`。分类结果仅为建议，不得自动锻造；必须先核实规格、接口和尺寸来源。
+>
 **本地模型库首次配置（V2.0.1）**：首次使用资产复用功能时，先询问用户实际模型库所在目录；不得猜测盘符、遍历未授权目录或把路径写死在插件包内。支持注册多个根目录。资产索引默认存放在当前 Windows 用户的 LOCALAPPDATA\SWWorkbench\state\workbench.sqlite3（可通过 DSH_SW_WORKBENCH_HOME 覆盖），与原始模型库分离。
 >
 > 先执行 root-add，再展示 scan-preview 的文件数、格式分布、候选分组和容量；用户明确确认后才能执行 scan --confirm。原始 CAD 文件只读。后续默认增量扫描；停用根目录只停止扫描，不删除索引或源文件。
