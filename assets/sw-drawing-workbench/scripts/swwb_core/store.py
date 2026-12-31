@@ -179,6 +179,7 @@ class WorkbenchStore:
                         CHECK(license_state IN ('UNKNOWN','REVIEW_REQUIRED','ALLOWED_FOR_LOCAL_CAD','RESTRICTED')),
                     license_summary TEXT NOT NULL DEFAULT '',
                     license_evidence_ref TEXT NOT NULL DEFAULT '',
+                    license_reviewer TEXT NOT NULL DEFAULT '',
                     metadata_json TEXT NOT NULL DEFAULT '{}',
                     search_query TEXT NOT NULL,
                     review_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW'
@@ -190,6 +191,19 @@ class WorkbenchStore:
                     ON online_model_candidates(review_status, source_tier, created_at);
                 CREATE INDEX IF NOT EXISTS idx_online_candidates_part
                     ON online_model_candidates(manufacturer, part_number);
+
+                CREATE TABLE IF NOT EXISTS online_model_license_reviews (
+                    review_id TEXT PRIMARY KEY,
+                    candidate_id TEXT NOT NULL REFERENCES online_model_candidates(candidate_id),
+                    license_state TEXT NOT NULL CHECK(license_state IN
+                        ('REVIEW_REQUIRED','ALLOWED_FOR_LOCAL_CAD','RESTRICTED')),
+                    evidence_ref TEXT NOT NULL,
+                    reviewer TEXT NOT NULL,
+                    summary TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_online_license_reviews_candidate
+                    ON online_model_license_reviews(candidate_id, created_at);
 
                 CREATE TABLE IF NOT EXISTS online_model_downloads (
                     download_id TEXT PRIMARY KEY,
@@ -302,6 +316,15 @@ class WorkbenchStore:
                 CREATE INDEX IF NOT EXISTS idx_asset_usage_revision
                     ON asset_usage(project_id, revision_id);
             """)
+        candidate_columns = {
+            row["name"] for row in self.connection.execute(
+                "PRAGMA table_info(online_model_candidates)"
+            ).fetchall()
+        }
+        if "license_reviewer" not in candidate_columns:
+            self.connection.execute(
+                "ALTER TABLE online_model_candidates ADD COLUMN license_reviewer TEXT NOT NULL DEFAULT ''"
+            )
         evidence_columns = {
             row["name"] for row in self.connection.execute("PRAGMA table_info(evidence)").fetchall()
         }
