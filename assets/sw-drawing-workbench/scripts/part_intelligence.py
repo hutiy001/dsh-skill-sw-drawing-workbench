@@ -147,7 +147,6 @@ def main(argv=None):
     wf_dispatch.add_argument("--run-id", required=True)
     wf_dispatch.add_argument("--task-id", required=True)
     wf_dispatch.add_argument("--attempt-id", required=True)
-    wf_dispatch.add_argument("--lease-token", required=True)
     wf_dispatch.add_argument("--worker-id", required=True)
     worker = sub.add_parser("worker", help="Run isolated SolidWorks worker diagnostics")
     worker_actions = worker.add_subparsers(dest="worker_action")
@@ -245,13 +244,13 @@ def main(argv=None):
                     ).fetchone()
                     if (not attempt or not task or task["state"] != "RUNNING"
                             or task["active_attempt_id"] != args.attempt_id
-                            or attempt["lease_token"] != args.lease_token):
-                        raise ValueError("Claim, attempt, or lease token is not current")
+                            or attempt["worker_id"] != args.worker_id):
+                        raise ValueError("Claim, attempt, or worker identity is not current")
                     claim = {
                         "run_id": args.run_id, "task_id": args.task_id,
                         "attempt_id": args.attempt_id,
                         "attempt_number": attempt["attempt_number"],
-                        "lease_token": args.lease_token,
+                        "lease_token": attempt["lease_token"],
                         "lease_expires_at": attempt["lease_expires_at"],
                         "input_fingerprint": attempt["input_fingerprint"],
                         "worker_id": attempt["worker_id"],
