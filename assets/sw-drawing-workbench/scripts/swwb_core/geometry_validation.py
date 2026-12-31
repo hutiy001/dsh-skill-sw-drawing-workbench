@@ -193,7 +193,10 @@ def inspect_native_part(doc, sw_native):
     face_count = 0
     volumes = []
     body_boxes = []
+    solid_flags = []
     for body in bodies:
+        solid_flag = _safe_call(body, "IsSolid")
+        solid_flags.append(solid_flag if isinstance(solid_flag, bool) else None)
         faces = list(sw_native._faces(body))
         face_count += len(faces)
         volume = _safe_call(body, "GetVolume")
@@ -204,15 +207,15 @@ def inspect_native_part(doc, sw_native):
                     volumes.append(volume * 1e9)  # m^3 -> mm^3
             except (TypeError, ValueError):
                 pass
-        box = _safe_call(body, "GetBodyBox")
-        if box is not None:
+        body_box = _safe_call(body, "GetBodyBox")
+        if body_box is not None:
             try:
-                values = [float(x) for x in box]
+                values = [float(x) for x in body_box]
                 if len(values) >= 6 and all(math.isfinite(x) for x in values[:6]):
                     body_boxes.append(values[:6])
             except (TypeError, ValueError):
                 pass
-        if not body_boxes and faces:
+        if body_box is None and faces:
             face_boxes = [sw_native._face_box(face) for face in faces]
             face_boxes = [box for box in face_boxes if box and len(box) >= 6]
             if face_boxes:
@@ -239,8 +242,12 @@ def inspect_native_part(doc, sw_native):
             "z": (max(box[5] for box in body_boxes) -
                   min(box[2] for box in body_boxes)) * 1000.0,
         }
+    solid_body_count = (sum(1 for flag in solid_flags if flag is True)
+                        if bodies and all(flag is not None for flag in solid_flags)
+                        else None)
     return {
-        "solid_body_count": len(bodies),
+        "body_count": len(bodies),
+        "solid_body_count": solid_body_count,
         "face_count": face_count if bodies else None,
         "volume_mm3": sum(volumes) if len(volumes) == len(bodies) and bodies else None,
         "bounding_box_mm": bbox,
