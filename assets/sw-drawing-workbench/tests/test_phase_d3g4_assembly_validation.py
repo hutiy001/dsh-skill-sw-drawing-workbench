@@ -110,6 +110,14 @@ class AssemblyRecipeValidationTests(unittest.TestCase):
                 validate_assembly_recipe(value, [root], require_files=True)
             self.assertEqual(caught.exception.code, "ASSEMBLY_PATH_OUTSIDE_ALLOWED_ROOTS")
 
+    def test_recipe_cannot_disable_fixed_base(self):
+        with tempfile.TemporaryDirectory() as root:
+            value = recipe(root)
+            value["freeze_during_mates"] = False
+            with self.assertRaises(AssemblyRecipeError) as caught:
+                validate_assembly_recipe(value, [root], require_files=True)
+            self.assertEqual(caught.exception.code, "ASSEMBLY_BASE_MUST_BE_FIXED")
+
     def test_distance_mate_accepts_nonnegative_value_only(self):
         with tempfile.TemporaryDirectory() as root:
             value = recipe(root)
