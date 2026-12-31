@@ -22,6 +22,9 @@ from .library_geometry import GeometryFingerprintService, SolidWorksNativePartBa
 from .native_part_pipeline import NativePartDerivationService, validate_dimension_changes
 from .partforge_pipeline import PartForgeGenerationService
 from .feature_graph import (FeatureGraphError, FeatureGraphValidator, FeatureGraphPlanner, FeatureGraphSerializer)
+from .reference_rebind import ReferenceRebindError, ReferenceRebindService
+from .engineering_acceptance import EngineeringAcceptanceService
+from .fmea import generate_fmea
 
 __all__ = [
     "API_VERSION",
@@ -59,6 +62,10 @@ __all__ = [
     "FeatureGraphValidator",
     "FeatureGraphPlanner",
     "FeatureGraphSerializer",
+    "ReferenceRebindError",
+    "ReferenceRebindService",
+    "EngineeringAcceptanceService",
+    "generate_fmea",
     "validate_dimension_changes",
     "sha256_file",
 ]
