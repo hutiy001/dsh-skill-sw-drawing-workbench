@@ -60,20 +60,23 @@ class FeatureEditPlanner(object):
         if not os.path.isdir(request["output_dir"]):
             raise FeatureEditPlanError("FEATURE_EDIT_OUTPUT_DIR_MISSING", "Output directory must exist")
         output_dir = os.path.realpath(request["output_dir"])
-        if not any(os.path.commonpath([os.path.realpath(root), output_dir]) ==
-                   os.path.realpath(root) for root in allowed_roots):
+        if not _inside_any_root(output_dir, allowed_roots):
             raise FeatureEditPlanError("FEATURE_EDIT_OUTPUT_PATH_FORBIDDEN",
                                        "Output directory is outside registered roots")
-        if os.path.basename(request["output_name"]) != request["output_name"]:
+        if (request["output_name"] in ("", ".", "..")
+                or os.path.basename(request["output_name"]) != request["output_name"]
+                or "/" in request["output_name"] or "\\" in request["output_name"]):
             raise FeatureEditPlanError("FEATURE_EDIT_OUTPUT_NAME_INVALID",
                                        "Output name must not contain a path")
         output_path = os.path.join(output_dir, request["output_name"])
         if os.path.exists(output_path):
             raise FeatureEditPlanError("FEATURE_EDIT_OUTPUT_EXISTS", "Refusing to overwrite output")
         dependencies = request["expected_dependencies"]
-        if not isinstance(dependencies, list) or len(dependencies) != len(set(dependencies)):
+        if (not isinstance(dependencies, list)
+                or any(not isinstance(item, str) or not item.strip() for item in dependencies)
+                or len(dependencies) != len(set(dependencies))):
             raise FeatureEditPlanError("FEATURE_EDIT_DEPENDENCIES_INVALID",
-                                       "expected_dependencies must be a unique list")
+                                       "expected_dependencies must be a unique list of non-empty IDs")
         change = request.get("change")
         if request["strategy"] == "PARAMETER_UPDATE":
             if not isinstance(change, dict):
@@ -91,9 +94,14 @@ class FeatureEditPlanner(object):
                 raise FeatureEditPlanError("FEATURE_EDIT_NUMBER_INVALID", "Change values must be numeric")
             if any(not math.isfinite(v) for v in values):
                 raise FeatureEditPlanError("FEATURE_EDIT_NUMBER_INVALID", "Change values must be finite")
-            if values[2] > values[3] or not values[2] <= values[1] <= values[3]:
+            if change["unit"] not in ("mm", "deg", "rad", "count"):
+                raise FeatureEditPlanError("FEATURE_EDIT_UNIT_UNSUPPORTED",
+                                           "Parameter unit must be explicit and supported")
+            if (values[2] > values[3]
+                    or not values[2] <= values[0] <= values[3]
+                    or not values[2] <= values[1] <= values[3]):
                 raise FeatureEditPlanError("FEATURE_EDIT_OUT_OF_RANGE",
-                                           "Target is outside approved bounds")
+                                           "Baseline and target must be inside approved bounds")
         return {
             "plan_version": "1.0", "strategy": request["strategy"],
             "source_revision_id": request["source_revision_id"],
