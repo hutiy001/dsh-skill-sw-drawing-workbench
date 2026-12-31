@@ -54,6 +54,38 @@ def create_worker_request(operation, payload, timeout_ms=60000, request_id=None)
     return request
 
 
+def validate_worker_request(request):
+    """Validate a worker request envelope before any external side effect."""
+    if not isinstance(request, dict):
+        raise WorkerProtocolError("WORKER_REQUEST_INVALID", "Request must be a JSON object")
+    _encoded_size(request)
+    if request.get("protocol_version") != PROTOCOL_VERSION:
+        raise WorkerProtocolError("WORKER_PROTOCOL_VERSION_UNSUPPORTED",
+                                  "Worker request protocol version is unsupported")
+    if request.get("message_type") != "REQUEST":
+        raise WorkerProtocolError("WORKER_MESSAGE_TYPE_INVALID",
+                                  "Worker request message_type must be REQUEST")
+    request_id = request.get("request_id")
+    if not isinstance(request_id, str) or not request_id.strip():
+        raise WorkerProtocolError("WORKER_REQUEST_ID_INVALID",
+                                  "request_id must be a non-empty string")
+    operation = request.get("operation")
+    if not isinstance(operation, str) or not operation.strip():
+        raise WorkerProtocolError("WORKER_OPERATION_REQUIRED",
+                                  "operation must be a non-empty string")
+    timeout_ms = request.get("timeout_ms")
+    if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int):
+        raise WorkerProtocolError("WORKER_TIMEOUT_INVALID",
+                                  "timeout_ms must be an integer")
+    if timeout_ms < MIN_TIMEOUT_MS or timeout_ms > MAX_TIMEOUT_MS:
+        raise WorkerProtocolError("WORKER_TIMEOUT_INVALID",
+                                  "timeout_ms must be between 1000 and 600000")
+    if not isinstance(request.get("payload"), dict):
+        raise WorkerProtocolError("WORKER_PAYLOAD_INVALID",
+                                  "payload must be a JSON object")
+    return dict(request)
+
+
 def validate_worker_response(response, expected_request_id):
     if not isinstance(response, dict):
         raise WorkerProtocolError("WORKER_RESPONSE_INVALID", "Response must be a JSON object")
