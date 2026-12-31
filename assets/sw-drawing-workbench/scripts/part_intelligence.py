@@ -30,6 +30,10 @@ def default_database_path():
 
 
 def main(argv=None):
+    # Windows consoles may default to CP1252/GBK; CLI output is UTF-8 JSON.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="SW Workbench local-first part intelligence")
     parser.add_argument("--db", default=default_database_path())
     sub = parser.add_subparsers(dest="command")
