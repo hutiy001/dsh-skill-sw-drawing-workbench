@@ -12,6 +12,7 @@ on:
       - develop/v2.1-phase-d3d
       - develop/v2.1-phase-d3e
       - develop/v2.1-phase-d3f
+      - develop/v2.1-phase-d3g
   pull_request:
     branches:
       - main
@@ -22,6 +23,9 @@ on:
       - develop/v2.1-phase-d3b
       - develop/v2.1-phase-d3c
       - develop/v2.1-phase-d3d
+      - develop/v2.1-phase-d3e
+      - develop/v2.1-phase-d3f
+      - develop/v2.1-phase-d3g
 
 concurrency:
   group: phase-a-${{ github.ref }}
