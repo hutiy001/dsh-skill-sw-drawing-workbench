@@ -140,12 +140,21 @@ def _validate_feature_graph_payload(payload):
     _path_in_roots(os.path.dirname(output_path), roots, True)
     if os.path.exists(output_path):
         raise ValueError("Refusing to overwrite an existing native part")
+    evidence_path = output_path + ".validation.json"
+    _path_in_roots(os.path.dirname(evidence_path), roots, True)
+    if os.path.exists(evidence_path):
+        raise ValueError("Refusing to overwrite an existing geometry evidence report")
     if os.path.splitext(output_path)[1].lower() != ".sldprt":
         raise ValueError("output_path must end in .SLDPRT")
     from swwb_core.feature_graph import FeatureGraphValidator
     with open(graph_path, "r", encoding="utf-8") as handle:
         graph = json.load(handle)
     validated = FeatureGraphValidator().validate(graph)
+    require_validation = payload.get("require_geometry_validation", False)
+    if not isinstance(require_validation, bool):
+        raise ValueError("require_geometry_validation must be an explicit boolean")
+    if require_validation and not validated["graph"].get("acceptance_criteria"):
+        raise ValueError("G3 execution requires non-empty Feature Graph acceptance_criteria")
     supported = {"sketch_profile", "extrude", "cut_extrude"}
     graph_nodes = validated["graph"]["nodes"]
     unsupported = sorted(set(node["operation"] for node in graph_nodes) - supported)
@@ -168,11 +177,11 @@ def _validate_feature_graph_payload(payload):
     if unused:
         raise ValueError("Each G2 sketch_profile must be consumed by exactly one extrude/cut_extrude: "
                          + ", ".join(unused))
-    return graph_path, output_path, template_path, approval, context
+    return graph_path, output_path, template_path, approval, context, require_validation
 
 
 def _run_feature_graph_part(payload):
-    graph_path, output_path, template_path, approval, context = _validate_feature_graph_payload(payload)
+    graph_path, output_path, template_path, approval, context, require_validation = _validate_feature_graph_payload(payload)
     if os.name != "nt":
         return "BLOCKED", {}, {
             "code": "SOLIDWORKS_WINDOWS_REQUIRED",
@@ -197,6 +206,18 @@ def _run_feature_graph_part(payload):
             return "FAILED", {"executor_result": result}, {
                 "code": "FEATURE_GRAPH_NATIVE_VERIFICATION_FAILED",
                 "message": "Native Feature Graph executor did not pass saved-part verification",
+            }
+        validation = result.get("geometry_validation") or {}
+        if require_validation and validation.get("status") != "PASS":
+            return "FAILED", result, {
+                "code": "NATIVE_GEOMETRY_ACCEPTANCE_FAILED",
+                "message": "Native part failed one or more required geometry acceptance checks",
+                "details": {
+                    "artifact_path": artifact.get("path"),
+                    "artifact_lifecycle": artifact.get("lifecycle"),
+                    "validation_evidence": result.get("validation_evidence"),
+                    "failures": validation.get("failures", []),
+                },
             }
         artifact.update({
             "approval_ref": approval["approval_ref"],
