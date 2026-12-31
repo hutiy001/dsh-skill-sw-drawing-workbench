@@ -28,6 +28,7 @@ from .fmea import generate_fmea
 from .feature_edit_pipeline import FeatureEditPlanError, FeatureEditPlanner
 from .native_step_export import NativeStepExportError, NativeStepExportService
 from .worker_protocol import WorkerProtocolError, create_worker_request, validate_worker_response
+from .design_workflow import DesignWorkflowError, DesignWorkflowPlanner
 
 __all__ = [
     "API_VERSION",
@@ -76,6 +77,8 @@ __all__ = [
     "WorkerProtocolError",
     "create_worker_request",
     "validate_worker_response",
+    "DesignWorkflowError",
+    "DesignWorkflowPlanner",
     "validate_dimension_changes",
     "sha256_file",
 ]
