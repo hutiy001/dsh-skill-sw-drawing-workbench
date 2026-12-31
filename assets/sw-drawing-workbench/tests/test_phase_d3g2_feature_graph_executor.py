@@ -330,6 +330,8 @@ class GeometryAcceptanceTests(unittest.TestCase):
         class Face:
             pass
         class Body:
+            def IsSolid(self):
+                return True
             def GetVolume(self):
                 return 0.000008
             def GetBodyBox(self):
