@@ -11,6 +11,10 @@ from .artifacts import ArtifactRegistry, sha256_file
 from .evidence import EvidenceBus
 from .dependencies import DependencyGraph
 from .asset_library import AssetLibrary
+from .online_catalog import (
+    CatalogCandidate, CatalogProvider, CallableCatalogProvider, CatalogSearchService,
+)
+from .download_manager import CADDownloadManager
 
 __all__ = [
     "API_VERSION",
