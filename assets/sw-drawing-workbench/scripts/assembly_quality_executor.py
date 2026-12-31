@@ -199,6 +199,10 @@ def validate_saved_assembly(assembly_path, report_path):
         active = _read(sw, "IActiveDoc2")
         if active is None or _read(active, "GetType") != N.SW_DOC_ASSEMBLY:
             raise RuntimeError("Target saved document did not open as an assembly")
+        active_path = _read(active, "GetPathName", "")
+        if (not active_path or os.path.normcase(os.path.realpath(active_path))
+                != os.path.normcase(os.path.realpath(assembly_path))):
+            raise RuntimeError("Active SolidWorks document path does not match requested assembly")
         doc = active
         asm = active.QueryInterface(N.load_typelib().IAssemblyDoc)
         result = collect_assembly_quality(sw, active, asm)
