@@ -431,6 +431,28 @@ class PhaseCTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(missing["status"], "MISSING")
 
+    def test_full_scan_detects_content_change_even_when_size_and_mtime_are_preserved(self):
+        library_root = os.path.join(self.root, "full-scan-library")
+        os.makedirs(library_root)
+        part_path = os.path.join(library_root, "bracket.step")
+        with open(part_path, "wb") as handle:
+            handle.write(b"AAAA")
+        root = self.library.register_library_root(library_root, scan_mode="FULL")
+        first = self.library.scan_library_root(root["root_id"], confirm=True)
+        self.assertEqual(first["imported_files"], 1)
+        file_row = self.store.connection.execute(
+            "SELECT * FROM physical_files WHERE path=?", (part_path,)
+        ).fetchone()
+        original_stat = os.stat(part_path)
+        with open(part_path, "wb") as handle:
+            handle.write(b"BBBB")
+        os.utime(part_path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+        second = self.library.scan_library_root(root["root_id"], confirm=True)
+        self.assertEqual(second["changed_files"], 1)
+        updated = self.store.get_row("physical_files", "file_id", file_row["file_id"])
+        self.assertEqual(updated["status"], "STALE")
+        self.assertEqual(second["scan_mode"], "FULL")
+
     def test_multiple_library_roots_can_be_registered_and_disabled_without_deleting_assets(self):
         first = os.path.join(self.root, "library-one")
         second = os.path.join(self.root, "library-two")
