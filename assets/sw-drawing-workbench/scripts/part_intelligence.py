@@ -182,7 +182,8 @@ def main(argv=None):
             request = create_worker_request("probe_host", {}, timeout_ms=30000)
             result = supervisor.execute(request, args.timeout_seconds)
             _write_json(result)
-            return 0 if result.get("transport_state") == "COMPLETED" else 1
+            return 0 if (result.get("transport_state") == "COMPLETED"
+                         and (result.get("response") or {}).get("status") == "SUCCEEDED") else 1
         if args.command == "workflow":
             if not args.workflow_action:
                 parser.error("workflow requires an action")
