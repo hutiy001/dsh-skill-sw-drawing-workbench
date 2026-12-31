@@ -381,7 +381,7 @@ class AssetLibrary:
         force_hash = bool(full) or row["scan_mode"] == "FULL"
         excluded = set(_normal(x) for x in (
             exclude_dirs or [".git", ".svn", "__pycache__", "node_modules",
-                             "_archive", "_deprecated_fork", "quarantine", "state"]
+                             "_archive", "_deprecated_fork", "quarantine"]
         ))
         groups = {}
         seen_paths = set()
