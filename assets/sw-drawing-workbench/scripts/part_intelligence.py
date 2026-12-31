@@ -14,7 +14,7 @@ from swwb_core import (
     FeatureGraphValidator, FeatureGraphPlanner, FeatureGraphSerializer,
     FeatureEditPlanner, NativeStepExportService,
     EngineeringAcceptanceService, generate_fmea, DesignWorkflowPlanner,
-    WorkflowEngine,
+    WorkflowEngine, WorkerSupervisor,
 )
 from partforge_catalog import classify_part, load_catalog
 
@@ -143,6 +143,14 @@ def main(argv=None):
     wf_events = workflow_actions.add_parser("events", help="Read ordered workflow events")
     wf_events.add_argument("--run-id", required=True)
     wf_events.add_argument("--after-sequence", type=int, default=0)
+    worker = sub.add_parser("worker", help="Run an isolated SolidWorks worker operation")
+    worker_actions = worker.add_subparsers(dest="worker_action")
+    worker_probe = worker_actions.add_parser("probe", help="Check SolidWorks host prerequisites in a worker process")
+    worker_probe.add_argument("--timeout-seconds", type=float, default=30)
+    worker_execute = worker_actions.add_parser("execute", help="Execute a registered worker request from JSON")
+    worker_execute.add_argument("--request-json", required=True)
+    worker_execute.add_argument("--timeout-seconds", type=float)
+    worker_execute.add_argument("--python")
     args = parser.parse_args(argv)
     if not args.command:
         parser.error("a command is required")
@@ -158,6 +166,25 @@ def main(argv=None):
         _write_json(result)
         return 0
     try:
+        if args.command == "worker":
+            if not args.worker_action:
+                parser.error("worker requires an action")
+            scripts_dir = os.path.dirname(os.path.abspath(__file__))
+            worker_script = os.path.join(scripts_dir, "solidworks_worker.py")
+            supervisor = WorkerSupervisor(
+                worker_script, python_executable=getattr(args, "python", None),
+                cwd=scripts_dir,
+            )
+            if args.worker_action == "probe":
+                from swwb_core.worker_protocol import create_worker_request
+                request = create_worker_request("probe_host", {}, timeout_ms=30000)
+                result = supervisor.execute(request, args.timeout_seconds)
+            else:
+                with open(args.request_json, "r", encoding="utf-8") as handle:
+                    request = json.load(handle)
+                result = supervisor.execute(request, args.timeout_seconds)
+            _write_json(result)
+            return 0 if result.get("transport_state") == "COMPLETED" else 1
         if args.command == "workflow":
             if not args.workflow_action:
                 parser.error("workflow requires an action")
