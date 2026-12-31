@@ -9,6 +9,8 @@ import copy
 import json
 import math
 
+from swwb_core.geometry_validation import normalize_acceptance_criteria
+
 FEATURE_GRAPH_SCHEMA_VERSION = "1.0"
 
 ALLOWED_OPERATIONS = frozenset({
@@ -28,7 +30,7 @@ REQUIRED_PARAMETER_NAMES = {
 }
 LENGTH_UNITS = frozenset(("mm",))
 ANGLE_UNITS = frozenset(("rad", "deg"))
-SCHEMA_KEYS = frozenset(("schema_version", "graph_id", "units", "nodes", "provenance"))
+SCHEMA_KEYS = frozenset(("schema_version", "graph_id", "units", "nodes", "provenance", "acceptance_criteria"))
 NODE_KEYS = frozenset(("id", "operation", "parameters", "depends_on",
                        "references", "output_role", "geometry_assertions", "provenance", "geometry"))
 
@@ -236,6 +238,7 @@ class FeatureGraphValidator(object):
                     _fail("FEATURE_GRAPH_REFERENCE_TARGET_MISSING",
                           "Reference target node does not exist", "nodes[%d].references" % index)
         order = _stable_topological_order(normalized_nodes)
+        acceptance_criteria = normalize_acceptance_criteria(graph.get("acceptance_criteria"))
         normalized = {
             "schema_version": FEATURE_GRAPH_SCHEMA_VERSION,
             "graph_id": graph_id.strip(),
@@ -243,6 +246,8 @@ class FeatureGraphValidator(object):
             "nodes": normalized_nodes,
             "provenance": copy.deepcopy(graph.get("provenance") or {}),
         }
+        if acceptance_criteria is not None:
+            normalized["acceptance_criteria"] = acceptance_criteria
         if not isinstance(normalized["provenance"], dict) or not normalized["provenance"]:
             _fail("FEATURE_GRAPH_PROVENANCE_REQUIRED", "Graph provenance is required", "provenance")
         return {"graph": normalized, "topological_order": order, "diagnostics": []}
@@ -272,7 +277,9 @@ class FeatureGraphPlanner(object):
             "plan_version": "1.0", "graph_id": result["graph"]["graph_id"],
             "schema_version": result["graph"]["schema_version"],
             "source_context": copy.deepcopy(source_context or {}),
-            "steps": steps, "execution_state": "PLAN_ONLY",
+            "steps": steps,
+            "acceptance_criteria": copy.deepcopy(result["graph"].get("acceptance_criteria")),
+            "execution_state": "PLAN_ONLY",
             "machine_validation_state": "MACHINE_VALIDATION_PENDING",
         }
 
