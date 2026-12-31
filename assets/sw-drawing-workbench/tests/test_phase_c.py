@@ -370,6 +370,85 @@ class PhaseCTests(unittest.TestCase):
                 "DER-SOURCE-CHANGE", source_map, "EVD-REBIND-SOURCE-CHANGE",
             )
 
+    def test_user_selected_library_root_preview_confirmation_and_incremental_scan(self):
+        library_root = os.path.join(self.root, "user-model-library")
+        os.makedirs(os.path.join(library_root, "Fasteners"))
+        native = os.path.join(library_root, "Fasteners", "mount.SLDPRT")
+        neutral = os.path.join(library_root, "Fasteners", "mount.step")
+        assembly = os.path.join(library_root, "Fasteners", "mount.SLDASM")
+        for path, payload in [(native, b"native-part"), (neutral, b"neutral-part"),
+                              (assembly, b"native-assembly")]:
+            with open(path, "wb") as handle:
+                handle.write(payload)
+
+        root = self.library.register_library_root(library_root, label="User CAD Library")
+        self.assertEqual(root["label"], "User CAD Library")
+        self.assertEqual(root["enabled"], 1)
+
+        preview = self.library.preview_library_scan(root["root_id"])
+        self.assertTrue(preview["read_only"])
+        self.assertTrue(preview["requires_confirmation"])
+        self.assertEqual(preview["file_count"], 3)
+        self.assertEqual(preview["logical_asset_candidates"], 2)
+        self.assertEqual(preview["by_format"], {"SLDASM": 1, "SLDPRT": 1, "STEP": 1})
+        self.assertEqual(
+            self.store.connection.execute("SELECT COUNT(*) FROM assets").fetchone()[0], 0,
+        )
+
+        with self.assertRaises(WorkbenchError):
+            self.library.scan_library_root(root["root_id"], confirm=False)
+        result = self.library.scan_library_root(root["root_id"], confirm=True)
+        self.assertEqual(result["imported_assets"], 2)
+        self.assertEqual(result["imported_files"], 3)
+        self.assertFalse(result["source_files_modified"])
+        self.assertEqual(
+            self.store.connection.execute(
+                "SELECT COUNT(*) FROM assets WHERE lifecycle_status='QUARANTINED'"
+            ).fetchone()[0], 2,
+        )
+        self.assertEqual(
+            self.store.connection.execute(
+                "SELECT COUNT(*) FROM physical_files WHERE status='QUARANTINED'"
+            ).fetchone()[0], 3,
+        )
+        for path, expected in [(native, b"native-part"), (neutral, b"neutral-part"),
+                               (assembly, b"native-assembly")]:
+            with open(path, "rb") as handle:
+                self.assertEqual(handle.read(), expected)
+
+        second = AssetLibrary(self.store)
+        self.assertIn(os.path.realpath(library_root), second.allowed_roots)
+        incremental = second.scan_library_root(root["root_id"], confirm=True)
+        self.assertEqual(incremental["imported_assets"], 0)
+        self.assertEqual(incremental["imported_files"], 0)
+        self.assertEqual(incremental["unchanged_files"], 3)
+
+        os.remove(neutral)
+        third = second.scan_library_root(root["root_id"], confirm=True)
+        self.assertEqual(third["missing_files"], 1)
+        missing = self.store.connection.execute(
+            "SELECT status FROM physical_files WHERE path=?", (neutral,)
+        ).fetchone()
+        self.assertEqual(missing["status"], "MISSING")
+
+    def test_multiple_library_roots_can_be_registered_and_disabled_without_deleting_assets(self):
+        first = os.path.join(self.root, "library-one")
+        second = os.path.join(self.root, "library-two")
+        os.makedirs(first)
+        os.makedirs(second)
+        root_a = self.library.register_library_root(first)
+        root_b = self.library.register_library_root(second)
+        self.assertNotEqual(root_a["root_id"], root_b["root_id"])
+        self.assertEqual(len(self.library.list_library_roots(include_disabled=False)), 2)
+        disabled = self.library.set_library_root_enabled(root_a["root_id"], False)
+        self.assertEqual(disabled["enabled"], 0)
+        self.assertEqual(len(self.library.list_library_roots(include_disabled=False)), 1)
+        self.assertEqual(len(self.library.list_library_roots(include_disabled=True)), 2)
+        with self.assertRaises(WorkbenchError):
+            self.library.preview_library_scan(root_a["root_id"])
+        enabled = self.library.set_library_root_enabled(root_a["root_id"], True)
+        self.assertEqual(enabled["enabled"], 1)
+
     def test_asset_library_cli_migration_is_opt_in_and_backed_up(self):
         legacy_root = os.path.join(self.root, "cli-legacy")
         os.makedirs(legacy_root)
