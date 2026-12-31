@@ -163,6 +163,10 @@ def collect_assembly_quality(sw, doc, asm):
         "components": component_rows,
         "mate_errors": mate_errors,
     }
+    try:
+        manager.Done()
+    except Exception:
+        pass
     result = evaluate_quality_snapshot(snapshot)
     result["native"] = {
         "solidworks_revision": _text(_read(sw, "RevisionNumber", "")),
@@ -184,10 +188,11 @@ def validate_saved_assembly(assembly_path, report_path):
     try:
         errors = 0
         warnings = 0
-        doc = sw.OpenDoc6(assembly_path, N.SW_DOC_ASSEMBLY, 1, "", errors, warnings)
+        sw.OpenDoc6(assembly_path, N.SW_DOC_ASSEMBLY, 1, "", errors, warnings)
         active = _read(sw, "IActiveDoc2")
         if active is None or _read(active, "GetType") != N.SW_DOC_ASSEMBLY:
             raise RuntimeError("Target saved document did not open as an assembly")
+        doc = active
         asm = active.QueryInterface(N.load_typelib().IAssemblyDoc)
         result = collect_assembly_quality(sw, active, asm)
         result["artifact"] = {
