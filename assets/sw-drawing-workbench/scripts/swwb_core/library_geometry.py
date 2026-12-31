@@ -139,7 +139,7 @@ class GeometryFingerprintService:
             "WHERE pf.format IN (" + marks + ") "
             "AND pf.status IN ('ACTIVE','QUARANTINED') "
             "AND ar.status='ACTIVE' AND a.current_revision_id=pf.asset_revision_id "
-            "ORDER BY a.name,pf.file_format,pf.path LIMIT ?",
+            "ORDER BY a.name,pf.format,pf.path LIMIT ?",
             tuple(sorted(allowed)) + (max(1, min(int(limit), 1000)),),
         ).fetchall()
         return [dict(row) for row in rows]
