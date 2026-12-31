@@ -13,7 +13,10 @@ from .worker_supervisor import WorkerSupervisorError
 
 
 class WorkflowWorkerAdapter(object):
-    SUPPORTED_TASKS = {"BUILD_ASSEMBLY_RECIPE": "build_assembly_recipe"}
+    SUPPORTED_TASKS = {
+        "BUILD_ASSEMBLY_RECIPE": "build_assembly_recipe",
+        "BUILD_FEATURE_GRAPH_PART": "build_feature_graph_part",
+    }
 
     def __init__(self, store, engine, supervisor, worker_id):
         self.store = store

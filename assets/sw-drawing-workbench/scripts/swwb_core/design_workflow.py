@@ -125,6 +125,13 @@ class DesignWorkflowPlanner(object):
                 _fail("DESIGN_FEATURE_GRAPH_INVALID",
                       "Component Feature Graph is invalid: " + str(exc),
                       "components." + component["component_id"] + ".feature_graph")
+            if component.get("native_execution"):
+                return "FEATURE_GRAPH_BUILD", None, [
+                    ("VALIDATE_FEATURE_GRAPH", "Validate the approved Feature Graph", False),
+                    ("REVIEW_MODELING_PLAN", "Review ordered features, dimensions and dependencies", True),
+                    ("BUILD_FEATURE_GRAPH_PART", "Build an editable native SLDPRT from the approved Feature Graph", True),
+                    ("VALIDATE_INTERMEDIATE_GEOMETRY", "Validate solids, dimensions and geometric assertions", True),
+                ]
             return "FEATURE_GRAPH_BUILD", None, [
                 ("VALIDATE_FEATURE_GRAPH", "Validate the approved Feature Graph", False),
                 ("REVIEW_MODELING_PLAN", "Review ordered features, dimensions and dependencies", True),
@@ -206,6 +213,31 @@ class DesignWorkflowPlanner(object):
                     _fail("DESIGN_FEATURE_GRAPH_INVALID",
                           "Component Feature Graph is invalid: " + str(exc),
                           path + ".feature_graph")
+            native_execution = raw.get("native_execution")
+            if native_execution is not None:
+                if not isinstance(native_execution, dict):
+                    _fail("DESIGN_NATIVE_EXECUTION_INVALID",
+                          "native_execution must be an object", path + ".native_execution")
+                required_native = ("graph_path", "part_template_path", "output_path", "allowed_roots")
+                missing_native = [key for key in required_native if key not in native_execution]
+                if missing_native:
+                    _fail("DESIGN_NATIVE_EXECUTION_FIELDS_REQUIRED",
+                          "native_execution is missing: " + ", ".join(missing_native),
+                          path + ".native_execution")
+                for key in required_native[:3]:
+                    if not isinstance(native_execution[key], str) or not native_execution[key].strip():
+                        _fail("DESIGN_NATIVE_EXECUTION_PATH_INVALID",
+                              key + " must be a non-empty path", path + ".native_execution." + key)
+                if (not isinstance(native_execution["allowed_roots"], list)
+                        or not native_execution["allowed_roots"]
+                        or any(not isinstance(root, str) or not root.strip()
+                               for root in native_execution["allowed_roots"])):
+                    _fail("DESIGN_NATIVE_EXECUTION_ROOTS_INVALID",
+                          "allowed_roots must be a non-empty list of paths",
+                          path + ".native_execution.allowed_roots")
+                if set(native_execution) - set(required_native):
+                    _fail("DESIGN_NATIVE_EXECUTION_KEY_UNSUPPORTED",
+                          "Unknown native_execution keys", path + ".native_execution")
             normalized.append({
                 "component_id": component_id,
                 "name": name.strip(),
@@ -214,6 +246,7 @@ class DesignWorkflowPlanner(object):
                 "target_geometry": copy.deepcopy(raw.get("target_geometry")),
                 "target_interfaces": copy.deepcopy(raw.get("target_interfaces")),
                 "feature_graph": copy.deepcopy(raw.get("feature_graph")),
+                "native_execution": copy.deepcopy(native_execution),
                 "partforge_supported": raw.get("partforge_supported") is True,
                 "partforge_archetype": raw.get("partforge_archetype"),
                 "criticality": str(raw.get("criticality") or "NORMAL").upper(),
@@ -258,6 +291,12 @@ class DesignWorkflowPlanner(object):
                     "execution_state": "PLAN_ONLY",
                     "machine_validation_state": "MACHINE_VALIDATION_PENDING",
                 }
+                if kind == "BUILD_FEATURE_GRAPH_PART":
+                    native = component["native_execution"]
+                    task["worker_request"] = {
+                        "operation": "build_feature_graph_part",
+                        "payload": copy.deepcopy(native),
+                    }
                 tasks.append(task)
                 previous.append(task_id)
             final_task_by_component[component_id] = previous[-1]

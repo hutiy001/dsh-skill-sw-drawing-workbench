@@ -13,6 +13,7 @@ on:
       - develop/v2.1-phase-d3e
       - develop/v2.1-phase-d3f
       - develop/v2.1-phase-d3g
+      - develop/v2.1-phase-d3g2
   pull_request:
     branches:
       - main
