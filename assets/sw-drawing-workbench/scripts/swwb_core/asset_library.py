@@ -107,7 +107,6 @@ class AssetLibrary:
                     details={"requested_path": canonical, "existing_path": existing_path,
                              "existing_root_id": existing["root_id"]},
                 )
-        canonical = self.add_allowed_root(canonical)
         mode = str(scan_mode or "INCREMENTAL").upper()
         if mode not in {"FULL", "INCREMENTAL"}:
             raise WorkbenchError("ASSET_SCAN_MODE_INVALID",
@@ -125,6 +124,7 @@ class AssetLibrary:
                 "scan_mode=excluded.scan_mode,updated_at=excluded.updated_at",
                 (root_id, canonical, display, mode, now, now),
             )
+        self.add_allowed_root(canonical)
         row = self.store.connection.execute(
             "SELECT * FROM library_roots WHERE path=?", (canonical,)
         ).fetchone()
@@ -156,6 +156,117 @@ class AssetLibrary:
         elif os.path.isdir(row["path"]):
             self.add_allowed_root(row["path"])
         return self.store.get_row("library_roots", "root_id", root_id)
+
+    def update_library_root_path(self, root_id, new_path):
+        """Rebind a registered root after a user moves the folder; preserve asset IDs."""
+        root_row = self.store.get_row("library_roots", "root_id", root_id)
+        if not root_row:
+            raise WorkbenchError("ASSET_ROOT_NOT_REGISTERED", "Unknown library root",
+                                 category=ErrorCategory.INPUT)
+        if not isinstance(new_path, str) or not new_path.strip():
+            raise WorkbenchError("ASSET_ROOT_INVALID", "New library root path is required",
+                                 category=ErrorCategory.INPUT)
+        canonical = os.path.realpath(os.path.abspath(new_path))
+        if not os.path.isdir(canonical):
+            raise WorkbenchError("ASSET_ROOT_MISSING", "New library root does not exist",
+                                 category=ErrorCategory.IO, details={"root": canonical})
+        for existing in self.list_library_roots(include_disabled=True):
+            if existing["root_id"] == root_id:
+                continue
+            existing_path = os.path.realpath(os.path.abspath(existing["path"]))
+            try:
+                overlap = os.path.commonpath([canonical, existing_path]) in {
+                    canonical, existing_path
+                }
+            except ValueError:
+                overlap = False
+            if overlap:
+                raise WorkbenchError("ASSET_ROOT_OVERLAP",
+                                     "Updated library root overlaps another registered root",
+                                     category=ErrorCategory.VALIDATION,
+                                     details={"requested_path": canonical,
+                                              "existing_path": existing_path})
+        old_root = os.path.realpath(os.path.abspath(root_row["path"]))
+        rows = self.store.connection.execute(
+            "SELECT * FROM physical_files ORDER BY file_id"
+        ).fetchall()
+        rebound = 0
+        missing = 0
+        changed = 0
+        now = utc_now()
+        with self.store.transaction():
+            for file_row in rows:
+                metadata = json.loads(file_row["metadata_json"])
+                if metadata.get("source_root_id") != root_id:
+                    continue
+                relative = metadata.get("relative_path")
+                if not relative:
+                    continue
+                candidate = os.path.realpath(os.path.join(canonical, *relative.split("/")))
+                try:
+                    if os.path.commonpath([canonical, candidate]) != canonical:
+                        continue
+                except ValueError:
+                    continue
+                exists = os.path.isfile(candidate)
+                observed_hash = _sha256_file(candidate) if exists else None
+                status = file_row["status"]
+                if not exists:
+                    status = "MISSING"
+                    missing += 1
+                elif observed_hash != file_row["content_hash"]:
+                    status = "STALE"
+                    changed += 1
+                    self.store.connection.execute(
+                        "UPDATE asset_revisions SET status='STALE' WHERE asset_revision_id=?",
+                        (file_row["asset_revision_id"],),
+                    )
+                    self.store.connection.execute(
+                        "UPDATE assets SET lifecycle_status=CASE "
+                        "WHEN lifecycle_status='VERIFIED' THEN 'UNVERIFIED' ELSE lifecycle_status END,"
+                        "updated_at=? WHERE current_revision_id=?",
+                        (now, file_row["asset_revision_id"]),
+                    )
+                    self.store.connection.execute(
+                        "UPDATE asset_fingerprints SET status='STALE' WHERE asset_revision_id=?",
+                        (file_row["asset_revision_id"],),
+                    )
+                elif status == "MISSING":
+                    # Reappearance at the same bytes is still quarantined pending revision review.
+                    status = "QUARANTINED"
+                metadata["size_bytes"] = os.path.getsize(candidate) if exists else metadata.get("size_bytes")
+                metadata["mtime_ns"] = (getattr(os.stat(candidate), "st_mtime_ns",
+                                                int(os.stat(candidate).st_mtime * 1000000000))
+                                        if exists else metadata.get("mtime_ns"))
+                self.store.connection.execute(
+                    "UPDATE physical_files SET path=?,status=?,metadata_json=?,updated_at=? "
+                    "WHERE file_id=?",
+                    (candidate, status, json_dumps(metadata), now, file_row["file_id"]),
+                )
+                rebound += 1
+            self.store.connection.execute(
+                "UPDATE library_roots SET path=?,last_scan_at=NULL,"
+                "last_scan_summary_json='{}',updated_at=? WHERE root_id=?",
+                (canonical, now, root_id),
+            )
+            self.store.emit_event(
+                "EVT-" + uuid.uuid4().hex, "ASSET_LIBRARY_ROOT_PATH_UPDATED",
+                "ASSET-LIBRARY", None, "asset-library",
+                {"root_id": root_id, "old_path": old_root, "new_path": canonical,
+                 "rebound_files": rebound, "missing_files": missing,
+                 "changed_files": changed},
+            )
+        self.allowed_roots = [
+            root for root in self.allowed_roots
+            if os.path.normcase(root) != os.path.normcase(old_root)
+        ]
+        if root_row["enabled"]:
+            self.add_allowed_root(canonical)
+        return {
+            "root_id": root_id, "old_path": old_root, "new_path": canonical,
+            "rebound_files": rebound, "missing_files": missing,
+            "changed_files": changed,
+        }
 
     def preview_library_scan(self, root_id, exclude_dirs=None):
         """Read-only scan preview: counts names/formats/bytes but creates no asset records."""
