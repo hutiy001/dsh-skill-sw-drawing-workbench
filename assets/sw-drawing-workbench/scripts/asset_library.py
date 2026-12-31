@@ -20,7 +20,7 @@ from swwb_core import AssetLibrary, WorkbenchStore
 def _backup_database(db_path):
     if not os.path.isfile(db_path):
         return None
-    stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%S%fZ")
     backup_path = db_path + ".pre-asset-migration-" + stamp + ".bak"
     source = sqlite3.connect(db_path)
     target = sqlite3.connect(backup_path)
