@@ -261,6 +261,11 @@ class AssetLibrary:
         if not revision:
             raise WorkbenchError("ASSET_REVISION_NOT_FOUND", "Unknown asset revision",
                                  category=ErrorCategory.INPUT)
+        asset = self.store.get_row("assets", "asset_id", revision["asset_id"])
+        if revision["status"] != "ACTIVE" or asset["current_revision_id"] != asset_revision_id:
+            raise WorkbenchError("ASSET_REVISION_NOT_CURRENT",
+                                 "Physical files can only be registered to the current ACTIVE asset revision",
+                                 category=ErrorCategory.VALIDATION)
         full_path = self._resolve_allowed_file(path)
         ext = os.path.splitext(full_path)[1].lower()
         fmt = (file_format or SUPPORTED_FORMATS.get(ext) or ext.lstrip(".").upper())
@@ -355,6 +360,13 @@ class AssetLibrary:
             raise WorkbenchError("ASSET_FINGERPRINT_EVIDENCE_MISSING",
                                  "Fingerprint or evidence record does not exist",
                                  category=ErrorCategory.INPUT)
+        fingerprint_revision = self.store.get_row(
+            "asset_revisions", "asset_revision_id", fingerprint["asset_revision_id"]
+        )
+        if fingerprint["status"] != "UNVERIFIED" or not fingerprint_revision or fingerprint_revision["status"] != "ACTIVE":
+            raise WorkbenchError("ASSET_FINGERPRINT_NOT_CURRENT",
+                                 "Only an UNVERIFIED fingerprint on an ACTIVE revision can be verified",
+                                 category=ErrorCategory.VALIDATION)
         import json as _json
         result = _json.loads(evidence["result_json"])
         if (evidence["status"] != "PASS"
@@ -389,6 +401,10 @@ class AssetLibrary:
             raise WorkbenchError("ASSET_DEPENDENCY_NOT_FOUND",
                                  "Both asset revisions must exist",
                                  category=ErrorCategory.INPUT)
+        if upstream["status"] != "ACTIVE" or downstream["status"] != "ACTIVE":
+            raise WorkbenchError("ASSET_DEPENDENCY_REVISION_STALE",
+                                 "Dependencies can only be created between ACTIVE asset revisions",
+                                 category=ErrorCategory.VALIDATION)
         cycle = self.store.connection.execute(
             "WITH RECURSIVE reach(node) AS ("
             " SELECT downstream_revision_id FROM asset_dependencies WHERE upstream_revision_id=?"
@@ -443,6 +459,11 @@ class AssetLibrary:
             raise WorkbenchError("ASSET_PARENT_REVISION_NOT_FOUND", "Unknown parent asset revision",
                                  category=ErrorCategory.INPUT)
         parent_asset = self.store.get_row("assets", "asset_id", parent_revision["asset_id"])
+        if (parent_revision["status"] != "ACTIVE"
+                or parent_asset["current_revision_id"] != parent_asset_revision_id):
+            raise WorkbenchError("ASSET_PARENT_REVISION_NOT_CURRENT",
+                                 "Derivation source must be the current ACTIVE asset revision",
+                                 category=ErrorCategory.VALIDATION)
         if parent_asset["lifecycle_status"] in {"QUARANTINED", "RESTRICTED", "DEPRECATED"}:
             raise WorkbenchError("ASSET_PARENT_NOT_DERIVABLE",
                                  "Quarantined, restricted or deprecated assets cannot be derived",
@@ -519,18 +540,34 @@ class AssetLibrary:
             raise WorkbenchError("ASSET_ROOT_REFERENCE_INVALID",
                                  "Parent root must map to the new child asset revision",
                                  category=ErrorCategory.VALIDATION)
+        if len(set(reference_map.values())) != len(reference_map):
+            raise WorkbenchError("ASSET_REFERENCE_MAP_NOT_ONE_TO_ONE",
+                                 "Each source dependency must map to a distinct derived revision",
+                                 category=ErrorCategory.VALIDATION)
         for old_revision, new_revision in reference_map.items():
             if old_revision == new_revision:
                 raise WorkbenchError("ASSET_COPY_ON_WRITE_VIOLATION",
                                      "Derived dependency cannot point back to its source revision",
                                      category=ErrorCategory.VALIDATION)
-            if not self.store.get_row("asset_revisions", "asset_revision_id", new_revision):
+            target_revision = self.store.get_row("asset_revisions", "asset_revision_id", new_revision)
+            if not target_revision or target_revision["status"] != "ACTIVE":
                 raise WorkbenchError("ASSET_REFERENCE_TARGET_MISSING",
-                                     "Mapped target asset revision does not exist: " + str(new_revision),
+                                     "Mapped target must be an existing ACTIVE asset revision: " + str(new_revision),
                                      category=ErrorCategory.INPUT)
+            target_file = self.store.connection.execute(
+                "SELECT 1 FROM physical_files WHERE asset_revision_id=? AND status='ACTIVE' LIMIT 1",
+                (new_revision,),
+            ).fetchone()
+            if not target_file:
+                raise WorkbenchError("ASSET_REFERENCE_TARGET_FILE_MISSING",
+                                     "Every mapped dependency requires an ACTIVE physical file",
+                                     category=ErrorCategory.VALIDATION,
+                                     details={"asset_revision_id": new_revision})
         evidence = self.store.get_row("evidence", "evidence_id", rebind_evidence_id)
+        rebind_result = json.loads(evidence["result_json"]) if evidence else {}
         if (not evidence or evidence["status"] != "PASS"
                 or evidence["check_id"] != "asset-reference-rebind"
+                or rebind_result.get("derivation_id") != derivation_id
                 or not self.evidence.is_eligible(rebind_evidence_id, evidence["project_id"],
                                                  evidence["revision_id"])):
             raise WorkbenchError("ASSET_REBIND_EVIDENCE_INVALID",
@@ -585,7 +622,10 @@ class AssetLibrary:
                                  category=ErrorCategory.VALIDATION)
         for evidence_id in validation_evidence_ids:
             item = self.store.get_row("evidence", "evidence_id", evidence_id)
+            validation_result = json.loads(item["result_json"]) if item else {}
             if (not item or item["status"] != "PASS"
+                    or item["check_id"] != "asset-derivation-validation"
+                    or validation_result.get("derivation_id") != derivation_id
                     or not self.evidence.is_eligible(evidence_id, item["project_id"], item["revision_id"])):
                 raise WorkbenchError("ASSET_DERIVATION_VALIDATION_INVALID",
                                      "Every derivation validation must be current PASS evidence",
@@ -667,7 +707,8 @@ class AssetLibrary:
             "SELECT a.*,r.asset_revision_id,r.revision_number,r.content_fingerprint,"
             "r.status AS revision_status FROM assets a "
             "LEFT JOIN asset_revisions r ON r.asset_revision_id=a.current_revision_id "
-            "WHERE a.lifecycle_status IN (" + ",".join(["?"] * len(statuses)) + ")"
+            "WHERE a.lifecycle_status IN (" + ",".join(["?"] * len(statuses)) + ") "
+            "AND r.status='ACTIVE'"
         )
         args = list(statuses)
         rows = self.store.connection.execute(sql, args).fetchall()
@@ -746,6 +787,12 @@ class AssetLibrary:
                 self.store.connection.execute(
                     "UPDATE asset_revisions SET status='STALE' WHERE asset_revision_id=?",
                     (revision_id,),
+                )
+                self.store.connection.execute(
+                    "UPDATE assets SET lifecycle_status=CASE "
+                    "WHEN lifecycle_status='VERIFIED' THEN 'UNVERIFIED' ELSE lifecycle_status END,"
+                    "updated_at=? WHERE current_revision_id=?",
+                    (now, revision_id),
                 )
                 self.store.connection.execute(
                     "UPDATE physical_files SET status='STALE',updated_at=? WHERE asset_revision_id=?",
