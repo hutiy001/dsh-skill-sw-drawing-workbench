@@ -17,7 +17,7 @@ from swwb_core.worker_protocol import (
 )
 
 MAX_LOG_CHARS = 32 * 1024
-SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part", "validate_assembly_quality", "plan_assembly_repairs", "execute_assembly_repair", "plan_engineering_drawing"))
+SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part", "validate_assembly_quality", "plan_assembly_repairs", "execute_assembly_repair", "plan_engineering_drawing", "verify_engineering_drawing_delivery"))
 
 
 def _response(request_id, status, result=None, error=None):
@@ -648,6 +648,47 @@ def _run_drawing_plan(payload):
     }, None
 
 
+def _run_drawing_delivery_verification(payload):
+    """Verify drawing artifact manifest without opening or modifying CAD documents."""
+    roots = payload.get("allowed_roots")
+    if not isinstance(roots, list) or not roots:
+        raise ValueError("allowed_roots must be a non-empty list")
+    plan_path = _path_in_roots(payload.get("plan_path"), roots, True)
+    manifest_path = _path_in_roots(payload.get("manifest_path"), roots, True)
+    output_path = _path_in_roots(payload.get("output_path"), roots, False)
+    for path in (plan_path, manifest_path):
+        if not os.path.isfile(path) or os.path.splitext(path)[1].lower() != ".json":
+            raise ValueError("plan_path and manifest_path must be existing JSON files")
+    if os.path.splitext(output_path)[1].lower() != ".json" or os.path.exists(output_path):
+        raise ValueError("output_path must be a new JSON file")
+    with open(plan_path, "r", encoding="utf-8") as stream:
+        plan = json.load(stream)
+    with open(manifest_path, "r", encoding="utf-8") as stream:
+        manifest = json.load(stream)
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from swwb_core.drawing_delivery import verify_drawing_delivery
+    report = verify_drawing_delivery(plan, manifest, roots)
+    parent = os.path.dirname(output_path)
+    if not os.path.isdir(parent):
+        os.makedirs(parent)
+    serialized = json.dumps(report, ensure_ascii=False, sort_keys=True,
+                            separators=(",", ":"), allow_nan=False)
+    fd = os.open(output_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(serialized)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return "SUCCEEDED", {
+        "report": report,
+        "artifact": {"path": output_path, "sha256": _sha256_file(output_path),
+                     "size_bytes": os.path.getsize(output_path),
+                     "document_type": "JSON", "status": report["status"]},
+        "cad_host_invoked": False,
+    }, None
+
+
 def _run_probe():
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
@@ -750,6 +791,8 @@ def dispatch(request):
             status, result, error = _run_assembly_repair(request["payload"])
         elif operation == "plan_engineering_drawing":
             status, result, error = _run_drawing_plan(request["payload"])
+        elif operation == "verify_engineering_drawing_delivery":
+            status, result, error = _run_drawing_delivery_verification(request["payload"])
         else:
             status, result, error = "BLOCKED", {}, {
                 "code": "WORKER_OPERATION_UNSUPPORTED",
