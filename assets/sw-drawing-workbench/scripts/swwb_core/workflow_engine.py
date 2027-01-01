@@ -96,7 +96,8 @@ def _validate_plan(plan):
                 _error("WORKFLOW_DYNAMIC_REPAIR_APPROVAL_INVALID",
                        "G6.3 repair execution uses runtime-plan approval, not static workflow approval",
                        {"task_id": task_id})
-            if len(item.get("depends_on", [])) != 1:
+            repair_deps = item.get("depends_on", [])
+            if not isinstance(repair_deps, list) or len(repair_deps) != 1:
                 _error("WORKFLOW_REPAIR_DEPENDENCY_INVALID",
                        "G6.3 repair execution must depend on exactly one G6 plan task")
             worker_request = item.get("worker_request")
@@ -573,7 +574,8 @@ class WorkflowEngine(object):
                         approval = self.store.connection.execute(
                             "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
                             "AND attempt_number=? AND decision='APPROVED' "
-                            "AND plan_fingerprint=? ORDER BY created_at DESC LIMIT 1",
+                            "AND plan_fingerprint=? AND independent_engineer_review=1 "
+                            "ORDER BY created_at DESC LIMIT 1",
                             (run_id, task["task_id"], attempt_number, required_fingerprint),
                         ).fetchone()
                         if not approval:
