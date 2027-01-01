@@ -44,6 +44,7 @@ class TypelibEncodingTests(unittest.TestCase):
     def _fake_comtypes(self, root):
         package = types.ModuleType("comtypes")
         package.__file__ = os.path.join(root, "__init__.py")
+        package.__path__ = []
         with open(package.__file__, "w", encoding="utf-8") as handle:
             handle.write("# fake package\n")
         return package
