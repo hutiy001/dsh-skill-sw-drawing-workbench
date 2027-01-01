@@ -15,6 +15,7 @@ from swwb_core.errors import WorkbenchError
 from swwb_core.projects import ProjectManager
 from swwb_core.revisions import RevisionManager
 from swwb_core.store import WorkbenchStore
+from swwb_core.protocol import stable_fingerprint
 
 
 class RevisionSnapshotIntegrationTests(unittest.TestCase):
@@ -52,7 +53,7 @@ class RevisionSnapshotIntegrationTests(unittest.TestCase):
             "New verified baseline", actor="test",
         )
         self.assertEqual(revision["status"], "DRAFT")
-        self.assertEqual(revision["baseline_fingerprint"], self.snapshot["baseline_fingerprint"])
+        self.assertEqual(revision["baseline_fingerprint"], stable_fingerprint(self.snapshot))
         frozen = RevisionManager(self.store).freeze(revision["revision_id"], actor="test")
         self.assertEqual(frozen["status"], "FROZEN")
 
