@@ -88,6 +88,9 @@ DECLARATIVE_ONLY = {
     "retrieved": "evidence 取证日期，溯源用",
     "direction": "exploded_view 子字段，随该功能一并废弃（保留声明只为给出明确报错）",
     "distance": "同上",
+    "motion_summary": "job 的整机运动能力汇总，供人阅读；程序化审计由 dof_plan/interface_plan 覆盖",
+    "intentional_dofs": "教材 5.1.2 规划字段：声明有意保留的自由度；消去数由 dof_plan.target_removed 闸审计",
+    "normal": "layout.faces[].normal 定位面法向，声明性：W3「从骨架长零件」时的人工参照",
 }
 
 
@@ -103,7 +106,8 @@ def _semantic_part(text: str) -> str:
     后者会让写在其之前的 `spec_source_checks` 整段落出截取范围，于是它
     读的 spec_source/url/query 全被误报成哑字段（v1.8.0 修）。
     """
-    for anchor in ("def evidence_checks", "def semantic_checks"):
+    for anchor in ("def mate_coverage_checks", "def evidence_checks",
+                   "def semantic_checks"):
         i = text.find(anchor)
         if i > 0:
             return text[i:]

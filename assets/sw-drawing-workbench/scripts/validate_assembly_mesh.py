@@ -72,6 +72,32 @@ def _read_contract(path: str) -> dict:
         return yaml.safe_load(fh) or {}
 
 
+
+def _split_union_find(mesh):
+    """无 scipy/networkx 时按面邻接做连通分量（仅需 numpy）。
+
+    与 validate_mesh.py 的 union-find 兜底同一思路；2027-01-01 真机发现
+    validate_assembly_mesh 漏了这层（整机被当成 1 体，体数闸误报）。
+    """
+    n = len(mesh.faces)
+    parent = list(range(n))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for a, b in mesh.face_adjacency:
+        ra, rb = find(int(a)), find(int(b))
+        if ra != rb:
+            parent[ra] = rb
+
+    groups = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+    return [mesh.submesh([idx], append=True) for idx in groups.values()]
+
 def check(stl_path: str, contract: dict, max_degenerate_pct: float = 2.0) -> dict:
     """返回 {status, gates, detail}；不抛异常。"""
     import trimesh
@@ -83,7 +109,10 @@ def check(stl_path: str, contract: dict, max_degenerate_pct: float = 2.0) -> dic
     try:
         bodies = list(mesh.split(only_watertight=False))
     except Exception:
-        bodies = [mesh]
+        # trimesh>=5 的 split 依赖 scipy/networkx（缺了抛 ImportError
+        # "no graph engines available!"），旧 except 会把整机当成 1 个体，
+        # 体数闸必然误报。纯 numpy 并查集兜底：face_adjacency 只需 numpy。
+        bodies = _split_union_find(mesh)
 
     # ── 判据 1：负体积 ──
     neg = []

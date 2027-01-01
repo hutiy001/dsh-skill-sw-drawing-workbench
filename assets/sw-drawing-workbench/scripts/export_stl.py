@@ -93,7 +93,56 @@ def stl_stats(path: str):
 
 
 def export(sw, doc, path: str) -> tuple[bool, str]:
-    """依次尝试多条导出路线，只看文件是否真出现。"""
+    """依次尝试多条导出路线，只看文件是否真出现。
+
+    装配体注意（B-SW14，2027-01-01 真机）：SW2024 默认把装配体 STL 按
+    组件拆成 `<stem> - <component>.STL` 多个文件，目标路径永远不出现，
+    三条 SaveAs 路由全部「返回成功但无文件」。导出前必须把
+    swSTLComponentsIntoOneFile(=72) 打开；顺手锁二进制/毫米/精细质量。
+    全部先备份旧值，导出结束（无论成败）还原。
+    """
+    # 数值取自 swconst（comtypes gen 里没有这些成员，按 SW API 文档硬编码）
+    STL_COMPONENTS_INTO_ONE_FILE = 72   # swUserPreferenceToggle_e
+    STL_BINARY_FORMAT = 69              # swUserPreferenceToggle_e
+    EXPORT_STL_QUALITY = 78             # swUserPreferenceIntegerValue_e
+    EXPORT_STL_UNITS = 211              # swUserPreferenceIntegerValue_e
+    STL_QUALITY_FINE = 2                # swSTLQuality_e
+    LENGTH_UNIT_MM = 0                  # swLengthUnit_e.swMM
+
+    is_assembly = False
+    try:
+        is_assembly = int(doc.GetType()) == 2
+    except Exception:
+        is_assembly = False
+
+    backups = []
+    if is_assembly:
+        try:
+            backups.append((72, sw.GetUserPreferenceToggle(STL_COMPONENTS_INTO_ONE_FILE)))
+            sw.SetUserPreferenceToggle(STL_COMPONENTS_INTO_ONE_FILE, True)
+            backups.append((69, sw.GetUserPreferenceToggle(STL_BINARY_FORMAT)))
+            sw.SetUserPreferenceToggle(STL_BINARY_FORMAT, True)
+            backups.append((78, sw.GetUserPreferenceIntegerValue(EXPORT_STL_QUALITY)))
+            sw.SetUserPreferenceIntegerValue(EXPORT_STL_QUALITY, STL_QUALITY_FINE)
+            backups.append((211, sw.GetUserPreferenceIntegerValue(EXPORT_STL_UNITS)))
+            sw.SetUserPreferenceIntegerValue(EXPORT_STL_UNITS, LENGTH_UNIT_MM)
+        except Exception as exc:
+            log("STL_PREF_SET_EXC %s" % str(exc)[:80])
+
+    try:
+        return _export_routes(doc, path)
+    finally:
+        for key, val in reversed(backups):
+            try:
+                if key == 78 or key == 211:
+                    sw.SetUserPreferenceIntegerValue(key, val)
+                else:
+                    sw.SetUserPreferenceToggle(key, val)
+            except Exception:
+                pass
+
+
+def _export_routes(doc, path: str) -> tuple[bool, str]:
     d = os.path.dirname(path)
     if d:
         os.makedirs(d, exist_ok=True)

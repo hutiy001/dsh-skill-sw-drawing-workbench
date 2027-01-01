@@ -237,10 +237,17 @@ def create_transform(sw, vals16):
     res = _invoke(ptr, memid, [v])
     mod = None
     try:
-        import comtypes.client
-        mod = comtypes.client.GetModule(r"F:\SW\SOLIDWORKS\sldworks.tlb")
+        # 复用 sw_native 已按真实安装路径加载的类型库模块（本机在 D 盘），
+        # 否则取不到 IMathTransform 时退化成 c_void_p，SetTransformAndSolve2 /
+        # Transform2 会因接口指针类型不匹配而两条路线全失败。
+        import sw_native
+        mod = sw_native.load_typelib()
     except Exception:
-        pass
+        try:
+            import comtypes.client
+            mod = comtypes.client.GetModule(r"D:\Program Files\SOLIDWORKS\sldworks.tlb")
+        except Exception:
+            mod = None
     iface = mod.IMathTransform if mod is not None else c_void_p
     return _as_pointer(res, POINTER(iface))
 

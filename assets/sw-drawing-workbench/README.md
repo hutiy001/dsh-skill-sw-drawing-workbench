@@ -5,7 +5,7 @@
 > 每道工位都有出口闸。改流程先改那边。
 
 把自然语言设计方案编译成**确定性的构建配方**（JSON），由 comtypes 早绑定直接调用
-SolidWorks 2024 的 `IAssemblyDoc` 完成装配，再用七道互不相干的验证门禁 + 整机包络闸
+SolidWorks 2024 的 `IAssemblyDoc` 完成装配，再用八道互不相干的验证门禁 + 整机包络闸
 验证结果，最后以**产品中文名的可编辑 STEP 装配体**交付。
 
 一句话原则：**AI 负责把规则翻译成参数，几何动作全部收敛在 `sw_native.py` 这一层。**
@@ -125,7 +125,8 @@ python scripts/export_stl.py $R/assembly.SLDASM $R/export/assembly.stl \
 python scripts/probe_interference.py $R/assembly.SLDASM $R/cad_job.yaml \
        --log $R/logs/interference.log
 
-# 6) 七道验证门禁（不传 --report 会自动落到 $R/review/<规范名>.json）
+# 6) 验证门禁（身份/mesh/干涉/配合构型/能动性；不传 --report 会自动落到
+#    $R/review/<规范名>.json。结构取证/散落检测/目视见 7 / 7.4 / 7.5）
 python scripts/validate_assembly_tree.py $R/assembly.SLDASM $R/cad_job.yaml --log $R/logs/vba_exec.log
 python scripts/validate_mesh.py $R/export/assembly.stl $R/cad_job.yaml \
        --baseline $R/logs/mass_properties.json
@@ -391,7 +392,7 @@ manifest 里 `face_count` / `edge_count` 是可量化的「反块状体」指标
 
 ### 离线自检（不需要 SolidWorks）
 
-<!-- selftest-profiles: PIL+trimesh=116 PIL+build123d+trimesh=139 PIL+build123d+comtypes+trimesh=139 -->
+<!-- selftest-profiles: PIL+trimesh=116 PIL+build123d+trimesh=139 PIL+build123d+comtypes+trimesh=139 PIL+comtypes+trimesh=122 -->
 
 **用例数不是常数，是本机可选依赖的函数。** 缺 `opencv-python` / `build123d` /
 `comtypes` 时，对应用例被跳过，总数就会变。上表按「依赖组合 → 用例数」登记，

@@ -1,0 +1,73 @@
+{
+  "$id": "swwb.asset-fingerprint.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "fingerprint_id",
+    "asset_revision_id",
+    "fingerprint_type",
+    "algorithm",
+    "fingerprint_value",
+    "descriptor",
+    "units",
+    "coordinate_system",
+    "source",
+    "confidence",
+    "status"
+  ],
+  "properties": {
+    "fingerprint_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "asset_revision_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fingerprint_type": {
+      "type": "string",
+      "enum": [
+        "GEOMETRY",
+        "INTERFACE"
+      ]
+    },
+    "algorithm": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fingerprint_value": {
+      "type": "string",
+      "minLength": 1
+    },
+    "descriptor": {
+      "type": "object"
+    },
+    "units": {
+      "type": "string",
+      "minLength": 1
+    },
+    "coordinate_system": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "UNVERIFIED",
+        "VERIFIED",
+        "STALE"
+      ]
+    },
+    "verification_ref": {
+      "type": "string"
+    }
+  }
+}

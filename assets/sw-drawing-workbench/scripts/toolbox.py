@@ -152,6 +152,14 @@ def out_json(obj):
 # locate
 # --------------------------------------------------------------------------
 def find_toolbox_root() -> str:
+    # 显式覆盖（自检/CI 的 hermetic 夹具用，与 partlib 的 PARTLIB_INDEX_OVERRIDE
+    # 同一思路）：只认 <override>/GB 真实存在的情况，且不再回退到本机候选路径，
+    # 否则无 SolidWorks 的 CI runner 会走到 TOOLBOX_NOT_FOUND(59) 而不是被测的
+    # 主件不存在(60)。
+    override = os.environ.get("TOOLBOX_ROOT_OVERRIDE")
+    if override:
+        gb = os.path.join(override, "GB")
+        return override if os.path.isdir(gb) else ""
     for cand in TOOLBOX_ROOT_CANDIDATES:
         gb = os.path.join(cand, "GB")
         if os.path.isdir(gb):

@@ -17,10 +17,22 @@ import os
 import re
 
 # build123d 仅作 STEP 导入入口；OCP 才是量测/有效性权威。
-import build123d as bld  # noqa: F401  (确保 import 顺序；bld 提供 import_step)
-from OCP.BRepCheck import BRepCheck_Analyzer  # noqa: E402
-from OCP.BRepMesh import BRepMesh_IncrementalMesh  # noqa: E402
-from OCP.StlAPI import StlAPI_Writer  # noqa: E402
+# 可选导入：环境没装 build123d/OCP 时模块仍可 import（parse_dims/dims_match
+# 纯文本逻辑不依赖 OCP），量测函数走各自的 except 分支返回降级值，
+# 并在 import 时打一条明确警告，绝不静默假装量过。
+try:
+    import build123d as bld  # noqa: F401  (确保 import 顺序；bld 提供 import_step)
+    from OCP.BRepCheck import BRepCheck_Analyzer  # noqa: E402
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh  # noqa: E402
+    from OCP.StlAPI import StlAPI_Writer  # noqa: E402
+    HAVE_OCP = True
+except Exception as _e:  # noqa: BLE001  ImportError 及其链式包装
+    bld = None  # noqa: F811
+    HAVE_OCP = False
+    import sys as _sys
+    _sys.stderr.write(
+        "WARNING GEOM_MEASURE_NO_OCP build123d/OCP 不可用 (%s)；"
+        "量测函数将返回降级值，量测源需改用 STL/SW 实测并在交付物中标注\n" % _e)
 
 
 def _comp_bbox(comp) -> tuple:

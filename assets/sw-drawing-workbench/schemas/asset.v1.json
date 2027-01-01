@@ -1,0 +1,61 @@
+{
+  "$id": "swwb.asset.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "asset_id",
+    "scope",
+    "asset_type",
+    "name",
+    "category",
+    "lifecycle_status",
+    "provenance",
+    "metadata"
+  ],
+  "properties": {
+    "asset_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "owner_project_id": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "LIBRARY",
+        "PROJECT"
+      ]
+    },
+    "asset_type": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "category": {
+      "type": "string"
+    },
+    "lifecycle_status": {
+      "type": "string",
+      "enum": [
+        "QUARANTINED",
+        "UNVERIFIED",
+        "VERIFIED",
+        "DEPRECATED",
+        "RESTRICTED"
+      ]
+    },
+    "provenance": {
+      "type": "object"
+    },
+    "license_ref": {
+      "type": "string"
+    },
+    "metadata": {
+      "type": "object"
+    }
+  }
+}

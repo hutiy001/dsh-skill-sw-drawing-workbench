@@ -877,10 +877,18 @@ SCHEMA = d(
                                         opt=["angle_deg", "axis", "pivot",
                                              "tol_mm", "tol_deg",
                                              "require_transmit",
-                                             "provenance"])},
+                                             "provenance"]),
+                         # scatter（v1.24.0 第八道散落检测闸的阈值，W5）：
+                         # check_scatter.py 读 acceptance.scatter.link_gap_mm
+                         # （默认 20mm）。schema 先前漏放行该字段，导致任何
+                         # 想显式配阈值的合同都被 132 报「未知字段」。
+                         "scatter": d({"link_gap_mm": n(),
+                                       "provenance": PROVENANCE},
+                                      opt=["link_gap_mm", "provenance"])},
                         req=["interference"],
                         opt=["rebuild", "body_count", "stl_assertions", "visual",
-                             "assembly_identity", "exploded_view", "dof_probe"]),
+                             "assembly_identity", "exploded_view", "dof_probe",
+                             "scatter"]),
         # 注：v1.6.8 从 SCHEMA 删除了 `outputs`、`recovery`、`assembly.template`、
         # `assembly.reassert_transforms`。它们由 check_wiring.py 查出为**哑字段**：
         # schema 放行但没有任何脚本读取，等于**承诺了能力却没实现**
@@ -2133,22 +2141,36 @@ def selftest() -> int:
 
 
 def main(argv: list) -> int:
+    # Windows 非 UTF-8 控制台（如 github runner 的 cp1252）下，WARN 行里的
+    # 中文/↔ 会抛 UnicodeEncodeError，把「校验通过」变成进程崩溃（CI 实测）。
+    # 保留原编码、只把不可编码字符降级为 ?，不改变判定结果与退出码。
+    try:
+        sys.stdout.reconfigure(errors="replace")
+        sys.stderr.reconfigure(errors="replace")
+    except Exception:
+        pass
     if argv and "--selftest" in argv:
         return selftest()
     if not argv:
         sys.stderr.write("用法: validate_contract.py <cad_job.yaml> "
                          "[--fingerprint-out <path>] [--skip-source-check]\n"
+                         "      [--no-fingerprint]（自检/CI 用：不落盘指纹文件，"
+                         "避免运行态污染仓库 fixture）\n"
                          "      validate_contract.py --selftest\n")
         return EXIT_CLI_USAGE
 
     contract_path = argv[0]
     fp_out = None
     skip_source = False
+    no_fp = False
     i = 1
     while i < len(argv):
         if argv[i] == "--fingerprint-out" and i + 1 < len(argv):
             fp_out = argv[i + 1]
             i += 2
+        elif argv[i] == "--no-fingerprint":
+            no_fp = True
+            i += 1
         elif argv[i] == "--skip-source-check":
             skip_source = True
             i += 1
@@ -2306,14 +2328,17 @@ def main(argv: list) -> int:
             sys.stdout.write("WARN  %s\n" % line)
 
     fp = fingerprint(contract)
-    out = fp_out or os.path.join(os.path.dirname(os.path.abspath(contract_path)),
-                                 "contract_fingerprint.json")
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump({"contract_fingerprint": fp,
-                   "job_id": contract.get("job", {}).get("id"),
-                   "source": os.path.abspath(contract_path)},
-                  fh, ensure_ascii=False, indent=2)
+    if not no_fp:
+        # 默认行为：指纹落盘到合同同目录。--no-fingerprint（自检/CI）时只算不写，
+        # 避免 selftest 对仓库内 sample_job 的验证把运行态指纹写回 fixture。
+        out = fp_out or os.path.join(os.path.dirname(os.path.abspath(contract_path)),
+                                     "contract_fingerprint.json")
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as fh:
+            json.dump({"contract_fingerprint": fp,
+                       "job_id": contract.get("job", {}).get("id"),
+                       "source": os.path.abspath(contract_path)},
+                      fh, ensure_ascii=False, indent=2)
 
     sys.stdout.write("CONTRACT_VALID %s\n" % fp)
     return EXIT_VALID

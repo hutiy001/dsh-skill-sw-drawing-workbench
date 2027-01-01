@@ -32,6 +32,14 @@ print = functools.partial(print, flush=True)
 
 
 def run(args, cwd=ROOT, expect=0):
+    # 自检对仓库内合同（assets/sample_job/...）的验证一律加 --no-fingerprint：
+    # validate_contract 成功时默认把 contract_fingerprint.json 写到合同同目录，
+    # 会把运行态指纹（含本机绝对路径）污染进仓库 fixture。显式 --fingerprint-out
+    # 的调用（落 tmp run 目录的用例）不受影响。
+    if (args and len(args) > 1 and not args[1].startswith("--")
+            and args[0].endswith("validate_contract.py")
+            and not any(a in ("--no-fingerprint", "--fingerprint-out") for a in args)):
+        args = list(args) + ["--no-fingerprint"]
     p = subprocess.run([PY] + args, cwd=cwd, capture_output=True, text=True)
     ok = (p.returncode == expect)
     return ok, p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
@@ -251,16 +259,20 @@ def check_doc_consistency(total_cases=None, docs_override=None):
                                       errors="replace").read()))
             except OSError:
                 continue
-    FORBIDDEN = ["assembly.template", "ASM_TEMPLATE_MISSING", "五套", "五道", "八道"]
+    # v1.24.0 加第八道「散落检测」后，权威门禁数是「八道」（SKILL.md 清单是唯一
+    # 真源，assemble_report 聚合八道）。禁旧口径「五道门禁/五套」回潮；裸「五道」
+    # 不拦——validate_assembly_mesh 的「五道判据」是 mesh 闸自己的判据数，不是
+    # 门禁总数。历史记述里的「六道/七道」是事故当时的门禁数，属如实记载，不拦。
+    FORBIDDEN = ["assembly.template", "ASM_TEMPLATE_MISSING", "五套", "五道门禁"]
     for f in FORBIDDEN:
         for fn, d in scan:
             if f in d and (fn, f) not in SCRIPT_HISTORY_OK:
                 fails.append("%s 仍出现在 %s（已删除字段 / 错误门禁数，禁止回潮）"
                              % (f, fn))
 
-    # C. 正向确认：活动文档已声明权威门禁数（七道），否则 B 也拦不住"漏写"。
-    if "七道" not in alldoc:
-        fails.append("活动文档缺少权威门禁数声明（七道验证门禁）")
+    # C. 正向确认：活动文档已声明权威门禁数（八道，含 v1.24.0 散落检测）。
+    if "八道" not in alldoc:
+        fails.append("活动文档缺少权威门禁数声明（八道验证门禁）")
 
     # D. 用例数一致性（环境感知，v1.7 起）
     #    老版本断言「文档写的数 == 实跑数」，但它默认了「实跑数是个常数」。
@@ -297,12 +309,17 @@ def main():
 
     results = []
     tmp = tempfile.mkdtemp(prefix="sw2024-selftest-")
+    # 运行态隔离（PR #26 审查意见 3）：门禁的 review 报告以**合同位置**为锚落盘，
+    # 指纹闸默认也写合同同目录。把 sample_job 复制进自检工作目录，所有对样例
+    # 合同的验证都跑在副本上 —— 仓库内 fixture 保持只读，check_fixtures.py 兜底。
+    SJ = os.path.join(tmp, "sample_job")
+    shutil.copytree(os.path.join(ROOT, "assets", "sample_job"), SJ)
     print("离线自检工作目录: %s\n" % tmp)
 
     # ---------- 1. 合同 ----------
     print("[1] validate_contract.py")
     ok, rc, out, err = run(["scripts/validate_contract.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             "--skip-source-check"])
     results.append(check("正向：sample_job 合同通过", ok and "CONTRACT_VALID" in out,
                          "rc=%s %s" % (rc, err)))
@@ -325,6 +342,7 @@ def main():
     with open(bad2, "w", encoding="utf-8") as fh:
         # 取证用 waived（本用例只测 schema，不测取证），否则会先被取证闸(11)拦下
         fh.write("job:\n  id: x\n  type: assembly\n  name: 夹具\n"
+                 "  assembly_method: bottom_up\n"
                  "  made_up_field: 1\n"
                  "source:\n  base_dir: .\n  files:\n    - path: a.SLDPRT\n"
                  "      role: base\nassembly:\n  base_component: a.SLDPRT\n"
@@ -343,6 +361,7 @@ def main():
     def _env_contract(path, holds_block, comps_block, env_head="envelope:\n  status: verified\n"):
         text = (
             "job:\n  id: env-case\n  type: assembly\n  name: 电脑机箱\n"
+            "  assembly_method: bottom_up\n"
             "  deliverable:\n    formats: [step, sldasm]\n"
             "source:\n  base_dir: .\n  files:\n    - path: 箱体.SLDPRT\n"
             "      role: base\n"
@@ -453,8 +472,8 @@ def main():
     print("\n[2] compile_ir.py")
     resolved = os.path.join(tmp, "fg.resolved.json")
     ok, rc, out, err = run(["scripts/compile_ir.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
-                            os.path.join("assets", "sample_job", "feature_graph.json"),
+                            os.path.join(SJ, "cad_job.yaml"),
+                            os.path.join(SJ, "feature_graph.json"),
                             "--out", resolved])
     results.append(check("正向：semantic_ref 全部解析", ok and "IR_OK" in out,
                          "rc=%s %s" % (rc, err)))
@@ -467,7 +486,7 @@ def main():
                             "placement": {"semantic_ref": "housing.nowhere_axis"}},
                    "components": []}, fh)
     ok, rc, out, err = run(["scripts/compile_ir.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             bad_ir, "--out", os.path.join(tmp, "bad.resolved.json")],
                            expect=6)
     results.append(check("负向：无法解析的引用 -> 退出码 6",
@@ -481,7 +500,7 @@ def main():
                             "placement": {"origin": [12.0, 34.0, 56.0]}},
                    "components": []}, fh)
     ok, rc, out, err = run(["scripts/compile_ir.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             lit_ir, "--out", os.path.join(tmp, "lit.resolved.json")],
                            expect=7)
     results.append(check("负向：IR 硬编码坐标被拒绝 -> 退出码 7",
@@ -491,7 +510,7 @@ def main():
     print("\n[3] generate_recipe.py / validate_recipe.py")
     run_dir = os.path.join(tmp, "run-sample")
     ok, rc, out, err = run(["scripts/generate_recipe.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             resolved, "--out-dir", run_dir])
     results.append(check("正向：配方生成", ok and "RECIPE_OK" in out,
                          "rc=%s %s" % (rc, err)))
@@ -524,7 +543,7 @@ def main():
     with open(stale_ir, "w", encoding="utf-8") as fh:
         _json.dump(_stale, fh, ensure_ascii=False)
     ok, rc, out, err = run(["scripts/generate_recipe.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             stale_ir, "--out-dir", run_dir], expect=10)
     results.append(check("负向：IR job_id 与合同不符 -> RECIPE_IR_JOB_MISMATCH(10)",
                          ok and "RECIPE_IR_JOB_MISMATCH" in err, "rc=%s %s" % (rc, err)))
@@ -538,7 +557,7 @@ def main():
                  "MATE_COUNT=1\n")
     ok, rc, out, err = run(["scripts/validate_assembly_tree.py",
                             os.path.join(run_dir, "assembly.SLDASM"),
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             "--log", log_tree_ok])
     results.append(check("正向：命名组件树 = 真实装配体", ok and "ASSEMBLY_TREE_OK" in out,
                          "rc=%s %s" % (rc, err)))
@@ -549,7 +568,7 @@ def main():
                  "COMPONENT_LIST=COMPOUND\n")
     ok, rc, out, err = run(["scripts/validate_assembly_tree.py",
                             os.path.join(run_dir, "assembly.SLDASM"),
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             "--log", log_tree_bad], expect=22)
     results.append(check("负向：COMPOUND 复合体 -> 退出码 22",
                          ok and "ASSEMBLY_TREE_MISMATCH" in err, "rc=%s %s" % (rc, err)))
@@ -559,14 +578,14 @@ def main():
         fh.write("REBUILD_AFTER_INSERT=True\n")
     ok, rc, out, err = run(["scripts/validate_assembly_tree.py",
                             os.path.join(run_dir, "assembly.SLDASM"),
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             "--log", log_tree_missing], expect=23)
     results.append(check("负向：日志无组件清单 -> 退出码 23",
                          ok and "ASSEMBLY_TREE_MISSING" in err, "rc=%s %s" % (rc, err)))
 
     # ---------- 4. 干涉判定 ----------
     print("\n[4] validate_interference.py")
-    contract = os.path.join("assets", "sample_job", "cad_job.yaml")
+    contract = os.path.join(SJ, "cad_job.yaml")
     log_ok = os.path.join(tmp, "logs_ok")
     os.makedirs(log_ok, exist_ok=True)
     with open(os.path.join(log_ok, "vba_exec.log"), "w", encoding="utf-8") as fh:
@@ -997,31 +1016,59 @@ def main():
         results.append(check("跳过：partlib 索引缺失（partlib/index.json）", True,
                              "SKIP — 无索引不判失败"))
     else:
-        ok, rc, out, err = run(["scripts/partlib.py", "search", "--q", "齿轮",
-                                "--limit", "3"])
-        hits = _json_from(out).get("hits", [])
-        results.append(check("正向：搜索'齿轮'命中本地库",
-                             ok and len(hits) > 0 and hits[0]["category"] == "齿轮",
-                             "hits=%d" % len(hits)))
+        # 真实索引的 root 指向本机模型库目录，可能未挂载/已移动——本段改为
+        # hermetic 夹具：临时 root + 临时索引（PARTLIB_INDEX_OVERRIDE），用例
+        # 行为不依赖真实库是否在线；真实库连通性由交接 P1 实测单独覆盖。
+        _pl_root = os.path.join(tmp, "partlib_root")
+        os.makedirs(os.path.join(_pl_root, "齿轮"), exist_ok=True)
+        os.makedirs(os.path.join(_pl_root, "轴承"), exist_ok=True)
+        with open(os.path.join(_pl_root, "齿轮", "直齿轮.SLDPRT"), "wb") as fh:
+            fh.write(b"P" * 128)
+        with open(os.path.join(_pl_root, "轴承", "深沟球轴承.SLDPRT"), "wb") as fh:
+            fh.write(b"B" * 128)
+        _pl_idx = os.path.join(tmp, "partlib_index.json")
+        with open(_pl_idx, "w", encoding="utf-8") as fh:
+            json.dump({"root": _pl_root, "generated": "selftest-fixture",
+                       "count": 2, "items": [
+                           {"category": "齿轮", "name": "直齿轮",
+                            "ext": "SLDPRT", "rel_path": "齿轮/直齿轮.SLDPRT",
+                            "size_kb": 0.2},
+                           {"category": "轴承", "name": "深沟球轴承",
+                            "ext": "SLDPRT", "rel_path": "轴承/深沟球轴承.SLDPRT",
+                            "size_kb": 0.2}]}, fh, ensure_ascii=False)
+        _old_override = os.environ.get("PARTLIB_INDEX_OVERRIDE")
+        os.environ["PARTLIB_INDEX_OVERRIDE"] = _pl_idx
+        try:
+            ok, rc, out, err = run(["scripts/partlib.py", "search", "--q", "齿轮",
+                                    "--limit", "3"])
+            hits = _json_from(out).get("hits", [])
+            results.append(check("正向：搜索'齿轮'命中本地库",
+                                 ok and len(hits) > 0 and hits[0]["category"] == "齿轮",
+                                 "hits=%d" % len(hits)))
 
-        fake = os.path.join(tmp, "fake.x_b")
-        with open(fake, "wb") as fh:
-            fh.write(b"x" * 64)
-        ok, rc, out, err = run(["scripts/partlib.py", "scale", "--file", fake,
-                                "--target-dim", "50"], expect=53)
-        results.append(check("负向：x_b 不支持缩放 -> PARTLIB_SCALE_UNSUPPORTED(53)",
-                             ok and "PARTLIB_SCALE_UNSUPPORTED" in err, "rc=%s" % rc))
+            fake = os.path.join(tmp, "fake.x_b")
+            with open(fake, "wb") as fh:
+                fh.write(b"x" * 64)
+            ok, rc, out, err = run(["scripts/partlib.py", "scale", "--file", fake,
+                                    "--target-dim", "50"], expect=53)
+            results.append(check("负向：x_b 不支持缩放 -> PARTLIB_SCALE_UNSUPPORTED(53)",
+                                 ok and "PARTLIB_SCALE_UNSUPPORTED" in err, "rc=%s" % rc))
 
-        ok, rc, out, err = run(["scripts/partlib.py", "scale", "--file",
-                                os.path.join(tmp, "nope.step"),
-                                "--target-dim", "50"], expect=55)
-        results.append(check("负向：文件不存在 -> PARTLIB_FILE_NOT_FOUND(55)",
-                             ok and "PARTLIB_FILE_NOT_FOUND" in err, "rc=%s" % rc))
+            ok, rc, out, err = run(["scripts/partlib.py", "scale", "--file",
+                                    os.path.join(tmp, "nope.step"),
+                                    "--target-dim", "50"], expect=55)
+            results.append(check("负向：文件不存在 -> PARTLIB_FILE_NOT_FOUND(55)",
+                                 ok and "PARTLIB_FILE_NOT_FOUND" in err, "rc=%s" % rc))
 
-        ok, rc, out, err = run(["scripts/partlib.py", "selftest"], expect=0)
-        results.append(check("正向：partlib 内置自检全绿（含 root 失效能判死、新根可取到文件）",
-                             ok and "PARTLIB_SELFTEST_OK" in out,
-                             "rc=%s %s" % (rc, (out + err)[-200:])))
+            ok, rc, out, err = run(["scripts/partlib.py", "selftest"], expect=0)
+            results.append(check("正向：partlib 内置自检全绿（含 root 失效能判死、新根可取到文件）",
+                                 ok and "PARTLIB_SELFTEST_OK" in out,
+                                 "rc=%s %s" % (rc, (out + err)[-200:])))
+        finally:
+            if _old_override is None:
+                os.environ.pop("PARTLIB_INDEX_OVERRIDE", None)
+            else:
+                os.environ["PARTLIB_INDEX_OVERRIDE"] = _old_override
 
     # ── 段落 8：argparse 用法错误退出码（B-SW1 重映射，不依赖索引）────────────
     ok, rc, out, err = run(["scripts/partlib.py", "scale", "--file"], expect=58)
@@ -1045,9 +1092,22 @@ def main():
                              d2 == 80.0, "got=%s" % d2))
         results.append(check("正向：CN2PART 六角螺栓 -> hexagon head bolts gb",
                              tb.CN2PART.get("六角螺栓") == "hexagon head bolts gb"))
-        ok2, rc2, out2, err2 = run(["scripts/toolbox.py", "pick", "--file",
-                                    os.path.join(tmp, "nope.sldprt"), "--spec",
-                                    "M8x40"], expect=60)
+        # hermetic 夹具：临时 GB 根 + TOOLBOX_ROOT_OVERRIDE。本用例测的是
+        # 「主件不存在 -> 60」，不能因为 CI runner 没装 SolidWorks/Toolbox
+        # 先在库根探测处返回 59 而判失败（与段落 7 的 PARTLIB_INDEX_OVERRIDE 同法）。
+        _old_tb_root = os.environ.get("TOOLBOX_ROOT_OVERRIDE")
+        _tb_root = os.path.join(tmp, "toolbox_root")
+        os.makedirs(os.path.join(_tb_root, "GB"), exist_ok=True)
+        os.environ["TOOLBOX_ROOT_OVERRIDE"] = _tb_root
+        try:
+            ok2, rc2, out2, err2 = run(["scripts/toolbox.py", "pick", "--file",
+                                        os.path.join(tmp, "nope.sldprt"), "--spec",
+                                        "M8x40"], expect=60)
+        finally:
+            if _old_tb_root is None:
+                os.environ.pop("TOOLBOX_ROOT_OVERRIDE", None)
+            else:
+                os.environ["TOOLBOX_ROOT_OVERRIDE"] = _old_tb_root
         results.append(check("负向：主件不存在 -> TOOLBOX_PART_NOT_FOUND(60)",
                              ok2 and "TOOLBOX_PART_NOT_FOUND" in err2, "rc=%s" % rc2))
         # 负向：stage 子命令必须真的消失（已随宏链路移除），而不是悄悄返回 0
@@ -1349,7 +1409,7 @@ def main():
 
     def _job(extra="", evidence=""):
         return ("job:\n  id: x\n  type: assembly\n"
-        "  name: 夹具\n"
+        "  name: 夹具\n  assembly_method: bottom_up\n"
                 "source:\n  base_dir: .\n  files:\n    - path: a.SLDPRT\n"
                 "      role: base\nassembly:\n  base_component: a.SLDPRT\n"
                 "acceptance:\n  interference:\n    max_volume_mm3: 0.0\n"
@@ -1403,7 +1463,9 @@ def main():
         "print('OUTER1' if len(r) == 1 else 'OUTER_BAD_%d' % len(r))\n"
         "m = V._hits('滚珠', ['轴承内环','轴承外环'])\n"
         "print('NONE' if not m else 'LEAK')\n")
-    _r = subprocess.run([sys.executable, _vs], cwd=os.getcwd(),
+    # cwd 必须用 ROOT（绝对路径）：探针里的 sys.path.insert(0, 'scripts') 是
+    # 相对 cwd 的，从其它目录启动 selftest.py 时会 ImportError（真机钉过）。
+    _r = subprocess.run([sys.executable, _vs], cwd=ROOT,
                         capture_output=True, text=True)
     _out12 = (_r.stdout or "").strip()
     results.append(check("正向：取证匹配能数出 8 颗同名的滚珠（多重集，非存在性）",
@@ -1424,10 +1486,11 @@ def main():
 
     # 14a. 关键尺寸必须声明怎么核（否则只是一行抄进报告的文字）
     _job14 = ("job:\n  id: x\n  type: assembly\n"
-    "  name: 夹具\n"
+    "  name: 夹具\n  assembly_method: bottom_up\n"
               "source:\n  base_dir: .\n  files:\n    - path: a.SLDPRT\n"
               "      role: base\n"
               "assembly:\n  base_component: a.SLDPRT\n"
+              "  mates_allow_slide:\n    - {name: b, reason: 转动副自检夹具}\n"
               "  components:\n    - name: b\n      source: b.SLDPRT\n"
               "      spec_source:\n        kind: derived\n"
               "        ref: 夹具尺寸由任务书给定\n"
@@ -1892,7 +1955,7 @@ def main():
 
     # 14e. 报告必须在"取证 verified 但没跑渲染"时拦下来
     _job14r = ("job:\n  id: y\n  type: assembly\n"
-    "  name: 夹具\n"
+    "  name: 夹具\n  assembly_method: bottom_up\n"
                "source:\n  base_dir: .\n  files:\n    - path: a.SLDPRT\n"
                "      role: base\n"
                "assembly:\n  base_component: a.SLDPRT\n"
@@ -1975,10 +2038,11 @@ def main():
 
     # 15a. NO_CYL_TARGETS(71) 必须落盘：合法弃权不是「证据缺失」
     _cyl_job = ("job:\n  id: x\n  type: assembly\n"
-    "  name: 夹具\n"
+    "  name: 夹具\n  assembly_method: bottom_up\n"
                 "source:\n  base_dir: .\n  files:\n    - path: housing.SLDPRT\n"
                 "      role: base\n    - path: shaft.SLDPRT\n      role: component\n"
                 "assembly:\n  base_component: \"housing.SLDPRT\"\n"
+                "  mates_allow_slide:\n    - {name: shaft, reason: 转动副自检夹具}\n"
                 "  components:\n    - name: \"shaft\"\n      source: \"shaft.SLDPRT\"\n"
                 "      quantity: 1\n"
                 "  mates:\n    - type: concentric\n      between: [\"shaft\", \"housing\"]\n"

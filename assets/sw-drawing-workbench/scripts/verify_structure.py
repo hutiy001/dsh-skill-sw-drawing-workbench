@@ -102,11 +102,40 @@ def _default_stl(contract_path: str) -> str:
 
 def _bodies(mesh):
     """把装配体 STL 拆成连通实体。给"同类实体外形尺寸"判据用。"""
+    def _numpy_bodies(m):
+        """纯 numpy 并查集兜底：trimesh 的 split 依赖 scipy/networkx 图引擎，
+        缺依赖时抛 ImportError——门禁不能因为环境缺包就静默变哑。"""
+        import numpy as np
+
+        fa = np.asarray(m.face_adjacency, dtype=np.int64)
+        parent = list(range(len(m.faces)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        for a, b in fa:
+            ra, rb = find(int(a)), find(int(b))
+            if ra != rb:
+                parent[ra] = rb
+        groups = {}
+        for i in range(len(m.faces)):
+            groups.setdefault(find(i), []).append(i)
+        return [m.submesh([np.array(idx, dtype=np.int64)], append=True)
+                for idx in groups.values()]
+
     try:
         parts = mesh.split(only_watertight=False)
+        if parts:
+            return list(parts)
+    except Exception:
+        pass
+    try:
+        return _numpy_bodies(mesh)
     except Exception:
         return []
-    return list(parts)
 
 
 def check_dimensions(dims: list, mesh, run_dir: str) -> tuple:

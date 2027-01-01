@@ -376,6 +376,19 @@ VBA 里能删文件的只有 `Kill` / `FileSystemObject`，两个都在安全门
 所以"先启动再附着"这条路径在自动化里不稳定；跨命令保留实例只能靠 COM `Dispatch`
 （它对多实例复用服务会连回已存在进程）。
 
+**2027-01-01 SW2024 SP0.1 真机复核（DSH）**：`comtypes.client.CreateObject` 拉起的实例同样
+不进 ROT（此时 `GetActiveObject` 报 `OSError [WinError -2147221021]`，pywin32
+`GetActiveObject` 报 `com_error (-2147221021, '操作无法使用', ...)`）；而对已运行的
+PID 5696 再次 `CreateObject` 会复用同一进程（0.3s 返回，PID 不变）却仍不在 ROT。
+因此 `sw_native.connect()` 不能再以 `GetActiveObject` 成败区分 attach/create：
+调用前用 `tasklist` 查到已有 `SLDWORKS.exe` 且 `CreateObject` 后原 PID 仍在 → 判 **attach**；
+调用前无进程 → 判 create。修正后 `probe_host` 仍如实报 `rot=no rev=n/a`
+（只代表 ROT 里没有；连接本身已成功，Rev 由 `sw.RevisionNumber()` 读得 32.0.1）。
+另：`sw_math.create_transform()` 原先硬编码 `F:/SW/.../sldworks.tlb` 取 `IMathTransform`，
+本机 TLB 在 D 盘会取不到类型而退化成 `c_void_p`，`set_placement` 的
+`SetTransformAndSolve2`/`Transform2` 两条路线全部失败；已改为复用 `sw_native.load_typelib()`
+返回的模块（实测 `SetTransformAndSolve2` 设置 (10,0,10)mm 偏差 0.000mm）。
+
 ## 22. 原生 COM 装配路径：comtypes 早绑定的九个坑（2026-10-23 真机钉死）
 
 宏引擎整段失效后，装配链路改走 `sw_native.py`（comtypes 早绑定，不经过 VBA）。
@@ -720,3 +733,29 @@ VERDICT MACRO_DEAD
 **同时修掉的两处"永远失败"门禁**：`assemble_report.py` 里"多视图不足 4 张"和
 "四张图 md5 不得重复"——宏不再截图后，这两条必然 FAILED，属于本技能明令禁止的
 「永远会失败的校验器」。它们被判为比缺失更坏的东西：**制造噪音，掩盖真正的失败**。
+
+## 2027-01-01 实机复核（DSH lead，SW2024 SP1 32.0.1.0004）
+
+### STEP 导入件的 OpenDoc6 失败：2097152 = swFileRequiresRepairError
+
+- **现象**：OpenDoc6 打开自己刚导出的 AP214 装配 STEP 返回 2097152（swFileRequiresRepairError）；
+  LoadFile2 变体则长时间无应答。错误码即 swFileLoadError_e 枚举值 0x200000。
+- **官方解法**：OpenDoc7 + DocumentSpecification.AutoRepair=True（配合 Silent=True）。
+- **实测边界（重要）**：对「自动导入」的 STEP，即便 spec.Error=0、Warning=262144，
+  OpenDoc7 仍返回 doc=None——SW 对纯导入 STEP 的修复路径不给可自动化文档对象。
+  导入 STEP 的可验证性要走：(a) 直接手开确认（人工），或 (b) 导入后 SaveAs 成 SLDPRT/SLDASM
+  再自动化验证（SaveAs 产物 OpenDoc7 正常）。不要把"OpenDoc6 打不开 STEP"误判成导出失败——
+  导出本身是好的（AP214 头、组件树、包围盒都能从其它通道证真）。
+- **comtypes 细节**：sw.GetOpenDocSpec(path) 返回裸 IDispatch，直接设属性会
+  COMError: (-2147352570, '未知名称。')；必须先
+  spec = spec_raw.QueryInterface(comtypes.gen.SldWorks.IDocumentSpecification)。
+- **复测结论**：STEP-01 的"重新打开验证"以 AP214 头解析 + SW 手开 + STL 三方证据替代
+  doc 对象自动化验证；该 quirk 已同步登记到本文件，防止下任接手者重蹈。
+
+### 其它当日实测
+
+- mesh.split()（trimesh 5.2.6）在缺 scipy 时抛 ImportError: no graph engines available!——
+  所有依赖 mesh.split 的校验器必须有 numpy 并查集兜底（verify_structure.py 有，
+  validate_assembly_mesh.py 曾漏，已补 _split_union_find）。
+- partlib rebuild 的写路径原先不尊重 PARTLIB_INDEX_OVERRIDE（读路径尊重）——hermetic
+  测试与实机测试会悄悄改写仓库正式索引，已同步。
