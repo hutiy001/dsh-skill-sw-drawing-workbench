@@ -503,6 +503,7 @@ def _persist_repair_audit(payload, source_path, quality_path, plan_path,
         },
         "pre_quality": pre_quality,
         "pre_quality_evidence": pre_ref,
+        "plan_artifact_evidence": {"path": plan_path, "sha256": _sha256_file(plan_path)},
         "source_after_sha256": _sha256_file(source_path),
     }
     if approval:
