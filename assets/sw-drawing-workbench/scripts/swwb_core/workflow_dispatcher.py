@@ -78,7 +78,7 @@ class WorkflowWorkerAdapter(object):
                 approval = self.store.connection.execute(
                     "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
                     "AND attempt_number=? AND decision='APPROVED' AND plan_fingerprint=? "
-                    "ORDER BY created_at DESC LIMIT 1",
+                    "AND independent_engineer_review=1 ORDER BY created_at DESC LIMIT 1",
                     (run_id, task_id, claim["attempt_number"], required_fingerprint),
                 ).fetchone()
             if required_fingerprint is not None and not approval:
