@@ -85,6 +85,9 @@ class RevisionManager:
         if not isinstance(allowed_roots, list) or not allowed_roots:
             raise WorkbenchError("BASELINE_ROOTS_REQUIRED", "Allowed artifact roots are required",
                                  category=ErrorCategory.INPUT)
+        if not isinstance(snapshot_path, str) or not snapshot_path.strip():
+            raise WorkbenchError("BASELINE_SNAPSHOT_PATH_INVALID", "Snapshot path is required",
+                                 category=ErrorCategory.INPUT)
         canonical = os.path.realpath(os.path.abspath(snapshot_path))
         inside = False
         for root in allowed_roots:
