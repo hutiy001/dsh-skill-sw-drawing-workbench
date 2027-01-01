@@ -271,7 +271,12 @@ class G6WorkflowPlanTests(unittest.TestCase):
             self.assertEqual(g6["worker_request"]["operation"], "plan_assembly_repairs")
             self.assertEqual(g6["execution_state"], "PLAN_ONLY")
             self.assertEqual(plan["assembly"]["repair_execution_state"],
-                             "NOT_IMPLEMENTED_NATIVE_BACKEND_REQUIRED")
+                             "DYNAMIC_PLAN_APPROVAL_REQUIRED")
+            execute = tasks[plan["assembly"]["repair_execute_task_id"]]
+            self.assertEqual(execute["kind"], "EXECUTE_ASSEMBLY_REPAIR")
+            self.assertEqual(execute["depends_on"], [g6["task_id"]])
+            self.assertFalse(execute["approval_required"])
+            self.assertEqual(execute["worker_request"]["operation"], "execute_assembly_repair")
 
 
 if __name__ == "__main__":
