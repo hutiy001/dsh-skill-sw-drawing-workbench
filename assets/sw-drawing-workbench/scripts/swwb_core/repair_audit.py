@@ -95,6 +95,7 @@ def build_repair_audit_record(context, created_at=None):
         raise RepairAuditError("REPAIR_AUDIT_SOURCE_OVERWRITE", "output cannot overwrite source")
     pre_ref = _evidence(context.get("pre_quality_evidence"), "pre_quality_evidence")
     post_ref = _evidence(context.get("post_quality_evidence"), "post_quality_evidence")
+    plan_artifact_ref = _evidence(context.get("plan_artifact_evidence"), "plan_artifact_evidence")
     post = context.get("post_quality")
     source_after = context.get("source_after_sha256")
     if source_after is not None and source_after != source_hash:
@@ -132,7 +133,7 @@ def build_repair_audit_record(context, created_at=None):
         "execution": {"outcome": outcome, "status": status,
                       "worker_request_id": execution.get("worker_request_id"),
                       "derived_output_removed": execution.get("derived_output_removed")},
-        "evidence": {"pre_quality": pre_ref, "post_quality": post_ref,
+        "evidence": {"plan_artifact": plan_artifact_ref, "pre_quality": pre_ref, "post_quality": post_ref,
                      "derived_output": output_ref,
                      "pre_quality_status": pre.get("status"),
                      "post_quality_status": post.get("status") if isinstance(post, dict) else None},
