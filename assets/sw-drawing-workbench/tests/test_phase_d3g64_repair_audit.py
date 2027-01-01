@@ -3,6 +3,11 @@ import json
 import os
 import tempfile
 import unittest
+import sys
+
+SCRIPTS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
+if SCRIPTS not in sys.path:
+    sys.path.insert(0, SCRIPTS)
 from swwb_core.repair_audit import (
     RepairAuditError, append_audit_record, build_repair_audit_record,
     verify_repair_audit_record,
