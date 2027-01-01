@@ -233,7 +233,8 @@ class RepairWorkerPreflightTests(unittest.TestCase):
                 "allowed_roots": [root], "policy": {},
             }
             validated = solidworks_worker._validate_repair_plan_payload(payload)
-            self.assertEqual(validated[0], assembly)
+            self.assertEqual(os.path.normcase(os.path.realpath(validated[0])),
+                             os.path.normcase(os.path.realpath(assembly)))
             os.makedirs(os.path.dirname(payload["output_path"]))
             with open(payload["output_path"], "w") as handle:
                 handle.write("{}")
