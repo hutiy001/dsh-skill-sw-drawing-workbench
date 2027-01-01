@@ -127,6 +127,7 @@ metadata:
 - G6.3 已将原生适配器接入隔离 D3-F Worker：动态修复审批绑定已完成 G6 任务输出中的 repair-plan fingerprint，且必须显式 `independent_engineer_review=true`；静态 workflow fingerprint 不能替代。
 - G6.2 详细设计见 `docs/architecture/V2.1-phase-D3G6.2-solidworks-native-repair-adapter.md`。
 - G6.3 执行任务 `EXECUTE_ASSEMBLY_REPAIR` 的静态 `approval_required` 必须为 false，审批由 WorkflowEngine 专用动态门禁处理；有 proposals 时必须对当前 attempt 的 repair-plan fingerprint 单独审批，无 proposals 时仅返回 `NO_REPAIR_PROPOSALS` 且不启动 COM。
+- `independent_engineer_review=true` 当前是可审计的审批人声明，不等同于身份提供方验证的工程师角色；在接入受信任的企业身份/角色授权前，不得将其宣称为已验证的独立工程师身份。
 - G6.3 Worker 执行前重新核对 G6 plan artifact SHA-256、plan fingerprint、G5 report fingerprint、原始 SLDASM SHA-256、source path、workflow attempt 与审批指纹；独立工程师标记缺失、计划过期或文件证据不一致时，必须在 COM 初始化前拒绝。
 - 每次修复尝试使用独立 `attempt-XXXX` 目录。SW2024 修改仅作用于派生副本；重建、读回、保存和完整 G5 PASS 缺一不可。失败时删除派生 SLDASM，保留审计/失败报告；超时或未知结果必须经 D3-F NEEDS_RECONCILIATION，不得自动重试。
 - G6.3 详细设计见 `docs/architecture/V2.1-phase-D3G6.3-dynamic-approval-worker.md`。
