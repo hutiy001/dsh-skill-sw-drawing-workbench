@@ -16,10 +16,12 @@ on:
       - develop/v2.1-phase-d3g2
       - develop/v2.1-phase-d3g3
       - develop/v2.1-phase-d3g4
+      - develop/v2.1-phase-d3g6-4
       - develop/v2.1-phase-d3g5
       - develop/v2.1-phase-d3g6
       - develop/v2.1-phase-d3g6-2
       - develop/v2.1-phase-d3g6-3
+      - develop/v2.1-phase-d3g6-4
   pull_request:
     branches:
       - main
