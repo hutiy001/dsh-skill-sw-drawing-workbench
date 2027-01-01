@@ -282,6 +282,17 @@ def load_typelib():
     _MOD = module
     return _MOD
 
+def _decode_typelib_source(raw: bytes) -> str:
+    """Strictly decode a generated typelib wrapper without lossy replacement."""
+    errors = []
+    for encoding in ("utf-8-sig", "mbcs"):
+        try:
+            return raw.decode(encoding, "strict")
+        except (UnicodeDecodeError, LookupError) as exc:
+            errors.append("%s: %s" % (encoding, exc))
+    raise UnicodeError("UTF-8/mbcs 均无法解码类型库包装文件：" + " | ".join(errors))
+
+
 def _repair_typelib_encoding():
     """安全修复 comtypes 生成的 SolidWorks 类型库包装文件编码。
 
@@ -311,19 +322,7 @@ def _repair_typelib_encoding():
         if not re.search(r"coding[:=]\s*mbcs", head, flags=re.IGNORECASE):
             continue
 
-        decoded = None
-        decode_errors = []
-        for encoding in ("utf-8-sig", "mbcs"):
-            try:
-                decoded = raw.decode(encoding, "strict")
-                break
-            except (UnicodeDecodeError, LookupError) as exc:
-                decode_errors.append("%s: %s" % (encoding, exc))
-        if decoded is None:
-            raise RuntimeError(
-                "无法安全解码 SolidWorks comtypes 缓存 %s；未修改原文件。%s"
-                % (path, " | ".join(decode_errors))
-            )
+        decoded = _decode_typelib_source(raw)
 
         lines = decoded.splitlines(keepends=True)
         changed = False
