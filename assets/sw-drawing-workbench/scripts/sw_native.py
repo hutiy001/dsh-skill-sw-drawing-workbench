@@ -210,79 +210,158 @@ _MOD = None
 
 
 def find_typelib() -> str:
+    """发现当前安装的 SolidWorks 类型库。
+
+    优先级：SW_TLB 显式覆盖 → 已知候选路径 → 注册表发现的
+    SLDWORKS.exe 所在目录。注册表发现逻辑与 probe_host 共用
+    registry_sw_path()，避免 probe 能找到 EXE、连接器却找不到 TLB。
+    """
+    candidates = []
     env = os.environ.get("SW_TLB")
-    if env and os.path.isfile(env):
-        return env
-    for p in TLB_CANDIDATES:
-        if os.path.isfile(p):
-            return p
+    if env and env.strip():
+        candidates.append(os.path.expandvars(os.path.expanduser(env.strip())))
+    candidates.extend(TLB_CANDIDATES)
+
+    # registry_sw_path 定义在本模块后部；运行时调用时已完成模块加载。
     try:
-        import winreg
-        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-            try:
-                k = winreg.OpenKey(hive, r"SOFTWARE\SolidWorks")
-            except OSError:
-                continue
-            with k:
-                sw_path = winreg.QueryValueEx(k, "SolidWorks Folder")[0]
-            cand = os.path.join(str(sw_path), "sldworks.tlb")
-            if os.path.isfile(cand):
-                return cand
+        folder = registry_sw_path()
     except Exception:
-        pass
+        folder = ""
+    if folder:
+        candidates.append(os.path.join(folder, "sldworks.tlb"))
+
+    seen = set()
+    for candidate in candidates:
+        if not candidate:
+            continue
+        path = os.path.abspath(os.path.expandvars(os.path.expanduser(str(candidate))))
+        key = os.path.normcase(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        if os.path.isfile(path):
+            return path
     return ""
 
-
 def load_typelib():
+    """加载 SolidWorks 类型库，并在首次导入失败时修复 comtypes 编码缓存。
+
+    comtypes 首次生成包装文件时会在写盘后立即 import。若生成文件头声明
+    mbcs、实际字节却是 UTF-8，SyntaxError 会在 GetModule 内部先发生；
+    因此必须同时覆盖「导入前检查已有缓存」和「首次生成后失败再修复重试」。
+    """
     global _MOD
     if _MOD is not None:
         return _MOD
+
     import comtypes.client
     tlb = find_typelib()
     if not tlb:
-        raise RuntimeError("找不到 sldworks.tlb（可用 SW_TLB 环境变量指定）")
-    _MOD = comtypes.client.GetModule(tlb)
+        configured = os.environ.get("SW_TLB", "").strip()
+        hint = ("；SW_TLB 指向的文件不存在：%s" % configured) if configured else ""
+        raise RuntimeError("找不到 sldworks.tlb%s（可用 SW_TLB 环境变量指定）" % hint)
+
+    # 修复上次运行遗留的包装缓存；无法安全解码时 fail closed。
     _repair_typelib_encoding()
+    try:
+        module = comtypes.client.GetModule(tlb)
+    except (SyntaxError, UnicodeDecodeError) as first_error:
+        repaired = _repair_typelib_encoding()
+        if not repaired:
+            raise RuntimeError(
+                "加载 SolidWorks 类型库失败，且未找到可安全修复的 mbcs 包装文件：%s"
+                % first_error
+            ) from first_error
+        try:
+            module = comtypes.client.GetModule(tlb)
+        except Exception as retry_error:
+            raise RuntimeError(
+                "修复 comtypes 类型库缓存后重试仍失败：%s" % retry_error
+            ) from retry_error
+
+    _MOD = module
     return _MOD
+
+def _decode_typelib_source(raw: bytes) -> str:
+    """Strictly decode a generated typelib wrapper without lossy replacement."""
+    errors = []
+    for encoding in ("utf-8-sig", "mbcs"):
+        try:
+            return raw.decode(encoding, "strict")
+        except (UnicodeDecodeError, LookupError) as exc:
+            errors.append("%s: %s" % (encoding, exc))
+    raise UnicodeError("UTF-8/mbcs 均无法解码类型库包装文件：" + " | ".join(errors))
 
 
 def _repair_typelib_encoding():
-    """comtypes 在中文 Windows 上生成的 SW 类型库模块是自坏的，就地修好。
+    """安全修复 comtypes 生成的 SolidWorks 类型库包装文件编码。
 
-    病根（v1.9.0 实测，2026-11-03）：comtypes 写出的 `.py` 文件头声明
-    `# -*- coding: mbcs -*-`，但 SolidWorks 类型库里有 GBK 编不出来的字符，
-    于是这个 8 MB 文件**自身 import 就炸**：
-
-        SyntaxError: 'mbcs' codec can't decode bytes in position 0--1:
-        No mapping for the Unicode character exists in the target code page.
-
-    表现是 `NATIVE_CONNECT_FAILED`，看着像 SW 没装/没启动，实际是缓存坏了。
-    清缓存没用——重新生成还是同样坏。唯一出路是生成后立刻把文件转成 UTF-8。
-
-    这一步必须放在 load_typelib 里而不是外部脚本：SW 进程重启、类型库版本变化
-    都会触发 comtypes 重新生成，坏文件会再次出现（本次运行已复现两次）。
+    仅处理 SolidWorks typelib LIBID 对应的 _83A33D31*.py 文件，且仅在
+    文件头明确声明 mbcs 时处理。先严格尝试 UTF-8（含 BOM），再尝试
+    Windows mbcs；不使用 errors='replace'，避免静默破坏中文标识符或注释。
+    写入采用同目录临时文件 + os.replace，确保中断时原文件仍完整。
+    返回成功修复的文件路径列表；遇到无法安全解码/写入时抛出异常。
     """
     import glob
-    import os
+    import re
+    import tempfile
+
     try:
         import comtypes
         gen_dir = os.path.join(os.path.dirname(comtypes.__file__), "gen")
     except Exception:
-        return
-    for path in glob.glob(os.path.join(gen_dir, "_83A33D31*.py")):
-        try:
-            with open(path, "rb") as fh:
-                raw = fh.read()
-            head = raw[:120].decode("utf-8", "replace")
-            if "coding: mbcs" not in head:
-                continue
-            text = raw.decode("mbcs", "replace").replace(
-                "coding: mbcs", "coding: utf-8", 1)
-            with open(path, "wb") as fh:
-                fh.write(text.encode("utf-8"))
-        except Exception:
-            pass  # 修不了就不阻断，让上层的连接错误如实报出来
+        return []
+    if not os.path.isdir(gen_dir):
+        return []
 
+    repaired = []
+    for path in glob.glob(os.path.join(gen_dir, "_83A33D31*.py")):
+        with open(path, "rb") as handle:
+            raw = handle.read()
+        head = raw[:256].decode("ascii", "ignore")
+        if not re.search(r"coding[:=]\s*mbcs", head, flags=re.IGNORECASE):
+            continue
+
+        decoded = _decode_typelib_source(raw)
+
+        lines = decoded.splitlines(keepends=True)
+        changed = False
+        for index in range(min(2, len(lines))):
+            updated, count = re.subn(
+                r"coding[:=]\s*mbcs", "coding: utf-8", lines[index],
+                count=1, flags=re.IGNORECASE,
+            )
+            if count:
+                lines[index] = updated
+                changed = True
+                break
+        if not changed:
+            continue
+
+        payload = "".join(lines).encode("utf-8")
+        temp_path = None
+        try:
+            fd, temp_path = tempfile.mkstemp(
+                prefix="._sw_typelib_", suffix=".tmp", dir=gen_dir
+            )
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.chmod(temp_path, os.stat(path).st_mode)
+            except OSError:
+                pass
+            os.replace(temp_path, path)
+            temp_path = None
+            repaired.append(path)
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    pass
+    return repaired
 
 def connect(visible=None):
     """连 SW：优先复用已在跑的实例，没有就拉起一个。返回 (sw, "attach"|"create")。
@@ -1589,6 +1668,19 @@ def selftest() -> int:
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         sys.exit(selftest())
+    if "--typelib-check" in sys.argv:
+        try:
+            _tlb = find_typelib()
+            if not _tlb:
+                raise RuntimeError("找不到 sldworks.tlb")
+            _mod = load_typelib()
+            print("SW_TYPELIB_OK path=%s interface=%s" %
+                  (_tlb, "yes" if getattr(_mod, "ISldWorks", None) else "no"))
+            sys.exit(0)
+        except Exception as _exc:
+            print("SW_TYPELIB_FAILED %s: %s" %
+                  (type(_exc).__name__, _exc))
+            sys.exit(2)
     if "--probe" in sys.argv:
         _ok, _detail = probe_host()
         print("%s %s" % ("SW_HOST_OK" if _ok else "SW_HOST_NOT_FOUND", _detail))
