@@ -877,10 +877,18 @@ SCHEMA = d(
                                         opt=["angle_deg", "axis", "pivot",
                                              "tol_mm", "tol_deg",
                                              "require_transmit",
-                                             "provenance"])},
+                                             "provenance"]),
+                         # scatter（v1.24.0 第八道散落检测闸的阈值，W5）：
+                         # check_scatter.py 读 acceptance.scatter.link_gap_mm
+                         # （默认 20mm）。schema 先前漏放行该字段，导致任何
+                         # 想显式配阈值的合同都被 132 报「未知字段」。
+                         "scatter": d({"link_gap_mm": n(),
+                                       "provenance": PROVENANCE},
+                                      opt=["link_gap_mm", "provenance"])},
                         req=["interference"],
                         opt=["rebuild", "body_count", "stl_assertions", "visual",
-                             "assembly_identity", "exploded_view", "dof_probe"]),
+                             "assembly_identity", "exploded_view", "dof_probe",
+                             "scatter"]),
         # 注：v1.6.8 从 SCHEMA 删除了 `outputs`、`recovery`、`assembly.template`、
         # `assembly.reassert_transforms`。它们由 check_wiring.py 查出为**哑字段**：
         # schema 放行但没有任何脚本读取，等于**承诺了能力却没实现**

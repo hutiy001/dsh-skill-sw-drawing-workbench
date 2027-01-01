@@ -19,6 +19,8 @@ job:
   id: "asm-sw2024-sample-001"
   type: assembly
   name: "夹具-装配样例"
+  # 教材 5.2/5.3：装配方法是设计前决策（闸 127/160）
+  assembly_method: bottom_up
   deliverable:
     formats: [step, sldasm]
   source_policy: copy_on_write
@@ -56,6 +58,11 @@ geometry:
 
 assembly:
   base_component: "housing.SLDPRT"
+  # 轴是回转副：concentric 只定径向，绕 Z 转动是有意保留的自由度
+  # （见 evidence.relative_motion），显式声明以免被闸 125 判「轴向自由滑动」。
+  mates_allow_slide:
+    - name: shaft
+      reason: 转动副——轴可绕 Z 相对壳体转动（concentric 且未锁转）
   components:
     - name: "shaft"
       source: "shaft.SLDPRT"

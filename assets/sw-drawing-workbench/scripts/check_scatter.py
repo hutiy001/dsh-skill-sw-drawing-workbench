@@ -121,7 +121,7 @@ def run(contract: dict, evidence: dict) -> dict:
                     "kind": "max_bbox", "actual_mm": [round(
                         max(whole[i + 3] - whole[i]), 3) for i in range(3)],
                     "limit_mm": mb})
-        status = "VIOLATION" if violations else "OK"
+        status = "VIOLATION" if violations else "SCATTER_OK"
         return {"status": status, "clusters": [[n] for n in names],
                 "cluster_count": len(names), "link_gap_mm": link_gap,
                 "bbox_violation": violations[0] if violations else None,
@@ -155,7 +155,7 @@ def run(contract: dict, evidence: dict) -> dict:
                 "kind": "max_bbox", "actual_mm": whole_size, "limit_mm": mb}
 
     scattered = len(clusters) > 1
-    status = "VIOLATION" if (scattered or bbox_violation) else "OK"
+    status = "VIOLATION" if (scattered or bbox_violation) else "SCATTER_OK"
     return {
         "status": status,
         "clusters": clusters,
@@ -165,7 +165,7 @@ def run(contract: dict, evidence: dict) -> dict:
         "overall_bbox_mm": whole_size,
         "bbox_violation": bbox_violation,
         "checked_chain": True,
-        "reason": None if status == "OK" else
+        "reason": None if status == "SCATTER_OK" else
         ("组件散落成 %d 个互不接触的簇（判散落的阈值 link_gap_mm=%.1f）"
          % (len(clusters), link_gap)) if scattered else
         ("装配体总 bbox %s 超出合同 envelope.max_bbox_mm %s"
@@ -188,7 +188,7 @@ def selftest() -> int:
              "B": [100, 0, 0, 200, 20, 20],
              "C": [200, 0, 0, 300, 20, 20]})
     r = run(base, e1)
-    if r["status"] != "OK" or r["cluster_count"] != 1:
+    if r["status"] != "SCATTER_OK" or r["cluster_count"] != 1:
         sys.stderr.write("  selftest 正例1失败：相接链被判散落 %s\n" % r["status"])
         ok = False
 
@@ -216,7 +216,7 @@ def selftest() -> int:
     e4 = ev({"A": [0, 0, 0, 100, 20, 20],
              "B": [108, 0, 0, 208, 20, 20]})
     r = run(base, e4)
-    if r["status"] != "OK":
+    if r["status"] != "SCATTER_OK":
         sys.stderr.write("  selftest 正例2失败：8mm 装配间隙被误判散落\n")
         ok = False
 
@@ -241,7 +241,7 @@ def selftest() -> int:
     e6 = ev({"A": [0, 0, 0, 150, 150, 150],
              "B": [0, 0, 0, 150, 150, 150]})
     r = run(c6, e6)
-    if r["status"] != "OK":
+    if r["status"] != "SCATTER_OK":
         sys.stderr.write("  selftest 正例3失败：max_bbox 合规被判违规\n")
         ok = False
 
@@ -256,7 +256,7 @@ def selftest() -> int:
     e7 = ev({"A": [0, 0, 0, 100, 20, 20],
              "B": [125, 0, 0, 225, 20, 20]})
     r = run(c7, e7)
-    if r["status"] != "OK" or r["cluster_count"] != 1:
+    if r["status"] != "SCATTER_OK" or r["cluster_count"] != 1:
         sys.stderr.write("  selftest 用例1失败：link_gap 配置没生效\n")
         ok = False
 
@@ -299,7 +299,7 @@ def main(argv=None) -> int:
         os.makedirs(os.path.dirname(os.path.abspath(report)) or ".", exist_ok=True)
         with open(report, "w", encoding="utf-8") as fh:
             json.dump(res, fh, ensure_ascii=False, indent=2)
-    if res["status"] == "OK":
+    if res["status"] == "SCATTER_OK":
         sys.stdout.write("SCATTER_OK clusters=1 max_bbox=%s\n"
                          % (res.get("max_bbox_mm") or "未声明"))
         return EXIT_OK

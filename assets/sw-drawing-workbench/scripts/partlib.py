@@ -115,7 +115,10 @@ def cmd_rebuild(args):
         sys.stderr.write("ERROR PARTLIB_FILE_NOT_FOUND(55): 根目录不存在 %s\n" % root)
         return EXIT_FILE_NOT_FOUND
     rows = sorted(iter_files(root), key=lambda r: (r["category"], r["ext"], r["name"]))
-    out = os.path.abspath(INDEX_PATH)
+    # rebuild 的输出也尊重 PARTLIB_INDEX_OVERRIDE：hermetic 自检与
+    # 实机测试都不该悄悄改写仓库内的正式索引（读路径早已尊重 override，
+    # 写路径不同步是 2027-01-01 实机测试发现的口径漂移）。
+    out = os.path.abspath(os.environ.get("PARTLIB_INDEX_OVERRIDE") or INDEX_PATH)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         json.dump({"root": root, "generated": "rebuild", "count": len(rows),

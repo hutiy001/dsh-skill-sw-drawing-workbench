@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import math
 import os
+import subprocess
 import sys
 
 # ---------------------------------------------------------------------------
@@ -363,6 +364,32 @@ def _repair_typelib_encoding():
                     pass
     return repaired
 
+def running_sldworks_pids() -> list:
+    """返回当前正在运行的 SLDWORKS.exe 进程 PID 列表（best-effort，失败返回 []）。
+
+    仅用系统自带的 tasklist，不依赖 psutil/pywin32，避免给 COM 连接增加新依赖。
+    """
+    try:
+        out = subprocess.check_output(
+            ["tasklist", "/FI", "IMAGENAME eq SLDWORKS.exe", "/FO", "CSV", "/NH"],
+            stderr=subprocess.DEVNULL, text=True, errors="replace")
+    except Exception:
+        return []
+    pids = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = [p.strip().strip('"') for p in line.split('","')]
+        if len(parts) < 2 or parts[0].lower() != "sldworks.exe":
+            continue
+        try:
+            pids.append(int(parts[1]))
+        except ValueError:
+            continue
+    return sorted(pids)
+
+
 def connect(visible=None):
     """连 SW：优先复用已在跑的实例，没有就拉起一个。返回 (sw, "attach"|"create")。
 
@@ -381,6 +408,12 @@ def connect(visible=None):
 
     注意：attach 到**已在前台**的实例时不会去隐藏它——那是用户的窗口，
     藏起来反而像程序崩了。只有 create 出来的才按参数设可见性。
+
+    ★ COM 方式（Dispatch/CreateObject）拉起的 SW 不进 ROT（api_quirks §21），
+      此时 GetActiveObject 失败，但软件是单实例的，CreateObject 会连回已有进程。
+      因此连接方式要看**调用前有没有已在运行的 SLDWORKS.exe**：有进程且
+      CreateObject 返回了同一个/仍存在的进程 → "attach"（未新起实例）；
+      此前无进程 → "create"。GetActiveObject 成功永远算 "attach"。
     """
     import comtypes.client
     SW = load_typelib()
@@ -390,6 +423,7 @@ def connect(visible=None):
             visible = True          # v1.21.1：默认可见（前台），用户要看建模过程
         else:
             visible = env.strip().lower() in ("1", "true", "yes", "on")
+    pids_before = running_sldworks_pids()
     try:
         sw = comtypes.client.GetActiveObject("SldWorks.Application",
                                              interface=SW.ISldWorks)
@@ -397,7 +431,9 @@ def connect(visible=None):
     except Exception:
         sw = comtypes.client.CreateObject("SldWorks.Application",
                                           interface=SW.ISldWorks)
-        how = "create"
+        pids_after = running_sldworks_pids()
+        reused = bool(pids_before) and bool(set(pids_before) & set(pids_after))
+        how = "attach" if reused else "create"
     if how == "create":
         try:
             sw.Visible = bool(visible)
