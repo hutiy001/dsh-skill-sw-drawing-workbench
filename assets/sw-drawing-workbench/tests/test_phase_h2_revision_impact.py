@@ -1,4 +1,5 @@
 from __future__ import absolute_import
+import json
 import os
 import sys
 import unittest
@@ -10,6 +11,7 @@ if SCRIPTS not in sys.path:
 from swwb_core.revision_impact import (
     RevisionImpactError, analyze_revision_impact, verify_revision_impact,
 )
+import solidworks_worker
 
 
 class RevisionImpactTests(unittest.TestCase):
@@ -57,6 +59,24 @@ class RevisionImpactTests(unittest.TestCase):
         with self.assertRaises(RevisionImpactError):
             verify_revision_impact(result)
 
+
+
+    def test_worker_persists_impact_report_without_cad_host(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = os.path.join(directory, "impact.json")
+            status, result, error = solidworks_worker._run_revision_impact({
+                "allowed_roots": [directory], "output_path": output,
+                "previous_baseline": {"components": {"A": {"geometry": {"length": 10}}}},
+                "current_baseline": {"components": {"A": {"geometry": {"length": 11}}}},
+                "dependency_graph": {},
+            })
+            self.assertEqual(status, "SUCCEEDED")
+            self.assertIsNone(error)
+            self.assertFalse(result["cad_host_invoked"])
+            self.assertTrue(os.path.isfile(output))
+            with open(output, "r", encoding="utf-8") as stream:
+                saved = json.load(stream)
+            self.assertTrue(verify_revision_impact(saved))
 
 if __name__ == "__main__":
     unittest.main()
