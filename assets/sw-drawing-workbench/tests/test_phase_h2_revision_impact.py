@@ -2,6 +2,7 @@ from __future__ import absolute_import
 import json
 import os
 import sys
+import tempfile
 import unittest
 
 SCRIPTS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
