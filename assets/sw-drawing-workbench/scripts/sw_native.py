@@ -308,7 +308,7 @@ def _repair_typelib_encoding():
         with open(path, "rb") as handle:
             raw = handle.read()
         head = raw[:256].decode("ascii", "ignore")
-        if not re.search(r"coding[:=]\\s*mbcs", head, flags=re.IGNORECASE):
+        if not re.search(r"coding[:=]\s*mbcs", head, flags=re.IGNORECASE):
             continue
 
         decoded = None
@@ -329,7 +329,7 @@ def _repair_typelib_encoding():
         changed = False
         for index in range(min(2, len(lines))):
             updated, count = re.subn(
-                r"coding[:=]\\s*mbcs", "coding: utf-8", lines[index],
+                r"coding[:=]\s*mbcs", "coding: utf-8", lines[index],
                 count=1, flags=re.IGNORECASE,
             )
             if count:
