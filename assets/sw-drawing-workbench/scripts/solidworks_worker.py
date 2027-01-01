@@ -450,6 +450,16 @@ def _validate_execute_repair_payload(payload):
         raise ValueError("Source assembly hash differs from the G6 repair baseline")
     if plan.get("quality_report_fingerprint") != _fingerprint(quality_report):
         raise ValueError("G5 report content differs from the G6 plan evidence fingerprint")
+    context = payload.get("workflow_context")
+    if not isinstance(context, dict):
+        raise ValueError("Database-bound workflow_context is required for native repair")
+    for key in ("run_id", "task_id", "attempt_id", "worker_id", "input_fingerprint"):
+        if not isinstance(context.get(key), str) or not context[key].strip():
+            raise ValueError("workflow_context field is required: " + key)
+    if (isinstance(context.get("attempt_number"), bool)
+            or not isinstance(context.get("attempt_number"), int)
+            or context["attempt_number"] < 1):
+        raise ValueError("workflow_context.attempt_number must be a positive integer")
     approval = payload.get("approval")
     proposals = plan.get("proposals")
     if not isinstance(proposals, list):
@@ -464,6 +474,8 @@ def _validate_execute_repair_payload(payload):
             raise ValueError("Approval is not bound to this exact G6 repair plan")
         if approval.get("independent_engineer") is not True:
             raise ValueError("Independent engineer attestation is required for native repair")
+        if approval.get("attempt_number") != context["attempt_number"]:
+            raise ValueError("Repair approval attempt number does not match this worker attempt")
     return source_path, quality_path, plan_path, output_path, post_report_path, roots, plan, approval
 
 
