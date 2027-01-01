@@ -17,7 +17,7 @@ from swwb_core.worker_protocol import (
 )
 
 MAX_LOG_CHARS = 32 * 1024
-SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part", "validate_assembly_quality", "plan_assembly_repairs"))
+SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part", "validate_assembly_quality", "plan_assembly_repairs", "execute_assembly_repair"))
 
 
 def _response(request_id, status, result=None, error=None):
@@ -399,6 +399,139 @@ def _run_assembly_quality(payload):
             pass
 
 
+def _validate_execute_repair_payload(payload):
+    roots = payload.get("allowed_roots")
+    if not isinstance(roots, list) or not roots:
+        raise ValueError("allowed_roots must be a non-empty list")
+    source_path = _path_in_roots(payload.get("assembly_path"), roots, True)
+    quality_path = _path_in_roots(payload.get("quality_report_path"), roots, True)
+    plan_path = _path_in_roots(payload.get("repair_plan_path"), roots, True)
+    output_path = os.path.abspath(payload.get("output_path") or "")
+    post_report_path = os.path.abspath(payload.get("post_quality_report_path") or "")
+    _path_in_roots(os.path.dirname(output_path), roots, False)
+    _path_in_roots(os.path.dirname(post_report_path), roots, False)
+    if not os.path.isfile(source_path) or os.path.splitext(source_path)[1].lower() != ".sldasm":
+        raise ValueError("assembly_path must be an existing .SLDASM file")
+    if not os.path.isfile(quality_path) or os.path.splitext(quality_path)[1].lower() != ".json":
+        raise ValueError("quality_report_path must be an existing G5 JSON report")
+    if not os.path.isfile(plan_path) or os.path.splitext(plan_path)[1].lower() != ".json":
+        raise ValueError("repair_plan_path must be an existing G6 JSON plan")
+    if os.path.splitext(output_path)[1].lower() != ".sldasm" or os.path.exists(output_path):
+        raise ValueError("output_path must be a new, non-existing .SLDASM path")
+    if os.path.splitext(post_report_path)[1].lower() != ".json" or os.path.exists(post_report_path):
+        raise ValueError("post_quality_report_path must be a new, non-existing JSON path")
+    if os.path.normcase(os.path.realpath(source_path)) == os.path.normcase(os.path.realpath(output_path)):
+        raise ValueError("Repair output must not overwrite the source assembly")
+    if os.path.normcase(os.path.realpath(quality_path)) in {
+            os.path.normcase(os.path.realpath(output_path)),
+            os.path.normcase(os.path.realpath(post_report_path))}:
+        raise ValueError("Repair output/report paths must not overwrite G5 source evidence")
+    from swwb_core.assembly_repair import _fingerprint
+    with open(plan_path, "r", encoding="utf-8") as handle:
+        plan = json.load(handle)
+    with open(quality_path, "r", encoding="utf-8") as handle:
+        quality_report = json.load(handle)
+    if not isinstance(plan, dict) or plan.get("schema_version") != "swwb.assembly-repair-plan.v1":
+        raise ValueError("Unsupported G6 repair plan schema")
+    supplied_fp = plan.get("plan_fingerprint")
+    body = dict(plan)
+    body.pop("plan_fingerprint", None)
+    if not isinstance(supplied_fp, str) or _fingerprint(body) != supplied_fp:
+        raise ValueError("G6 repair plan fingerprint is invalid")
+    if payload.get("expected_repair_plan_fingerprint") != supplied_fp:
+        raise ValueError("G6 repair plan differs from the completed planner output")
+    expected_artifact_hash = payload.get("expected_repair_plan_artifact_sha256")
+    if not isinstance(expected_artifact_hash, str) or _sha256_file(plan_path) != expected_artifact_hash:
+        raise ValueError("G6 repair plan artifact hash differs from the completed planner output")
+    if os.path.normcase(os.path.realpath(plan.get("assembly_path", ""))) != os.path.normcase(os.path.realpath(source_path)):
+        raise ValueError("G6 plan source assembly path does not match execution source")
+    source_hash = _sha256_file(source_path)
+    if plan.get("baseline_assembly_sha256") != source_hash:
+        raise ValueError("Source assembly hash differs from the G6 repair baseline")
+    if plan.get("quality_report_fingerprint") != _fingerprint(quality_report):
+        raise ValueError("G5 report content differs from the G6 plan evidence fingerprint")
+    approval = payload.get("approval")
+    proposals = plan.get("proposals")
+    if not isinstance(proposals, list):
+        raise ValueError("G6 proposals must be a list")
+    if proposals:
+        if not isinstance(approval, dict) or approval.get("approved") is not True:
+            raise ValueError("Independent approval of the exact G6 repair plan is required")
+        for key in ("approval_ref", "reviewer", "reason"):
+            if not isinstance(approval.get(key), str) or not approval[key].strip():
+                raise ValueError("Repair approval field is required: " + key)
+        if approval.get("plan_fingerprint") != supplied_fp:
+            raise ValueError("Approval is not bound to this exact G6 repair plan")
+        if approval.get("independent_engineer") is not True:
+            raise ValueError("Independent engineer attestation is required for native repair")
+    return source_path, quality_path, plan_path, output_path, post_report_path, roots, plan, approval
+
+
+def _run_assembly_repair(payload):
+    (source_path, quality_path, plan_path, output_path, post_report_path,
+     roots, plan, approval) = _validate_execute_repair_payload(payload)
+    if not plan.get("proposals"):
+        return "SUCCEEDED", {
+            "execution_state": "NO_REPAIR_PROPOSALS",
+            "repair_plan_fingerprint": plan["plan_fingerprint"],
+            "source_sha256": _sha256_file(source_path),
+            "message": "G6 produced no actionable native repair proposals; no CAD file was opened or modified.",
+        }, None
+    if os.name != "nt":
+        return "BLOCKED", {}, {
+            "code": "SOLIDWORKS_WINDOWS_REQUIRED",
+            "message": "SolidWorks COM repair is supported only on Windows",
+        }
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import comtypes
+    comtypes.CoInitialize()
+    captured = io.StringIO()
+    try:
+        from swwb_core.assembly_repair import execute_repair_transaction
+        from solidworks_repair_executor import SolidWorks2024RepairBackend
+        os.makedirs(os.path.dirname(post_report_path), exist_ok=True)
+        backend = SolidWorks2024RepairBackend(
+            roots, post_report_path, source_path, _sha256_file(source_path),
+        )
+        approval_record = {
+            "approved": True,
+            "plan_fingerprint": approval["plan_fingerprint"],
+            "independent_engineer": approval["independent_engineer"],
+            "approval_ref": approval["approval_ref"],
+            "reviewer": approval["reviewer"],
+            "reason": approval["reason"],
+        }
+        with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(captured):
+            result = execute_repair_transaction(
+                plan, approval_record, source_path, output_path, backend,
+            )
+        if (result.get("execution_state") != "SUCCEEDED"
+                or not os.path.isfile(output_path) or os.path.getsize(output_path) <= 0
+                or not os.path.isfile(post_report_path) or os.path.getsize(post_report_path) <= 0):
+            return "FAILED", {"repair_result": result}, {
+                "code": "ASSEMBLY_REPAIR_ARTIFACT_VERIFICATION_FAILED",
+                "message": "Repair transaction did not persist both repaired assembly and G5 report",
+            }
+        result["artifact"] = {
+            "path": output_path, "sha256": _sha256_file(output_path),
+            "size_bytes": os.path.getsize(output_path), "document_type": "SLDASM",
+            "source_sha256": result["source_sha256_before"],
+            "repair_plan_fingerprint": plan["plan_fingerprint"],
+            "approval_ref": approval["approval_ref"],
+            "reviewer": approval["reviewer"],
+            "post_quality_report_path": post_report_path,
+            "post_quality_report_sha256": _sha256_file(post_report_path),
+        }
+        result["log_tail"] = captured.getvalue()[-MAX_LOG_CHARS:]
+        return "SUCCEEDED", result, None
+    finally:
+        try:
+            comtypes.CoUninitialize()
+        except Exception:
+            pass
+
 def _run_probe():
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
@@ -497,6 +630,8 @@ def dispatch(request):
             status, result, error = _run_assembly_quality(request["payload"])
         elif operation == "plan_assembly_repairs":
             status, result, error = _run_repair_plan(request["payload"])
+        elif operation == "execute_assembly_repair":
+            status, result, error = _run_assembly_repair(request["payload"])
         else:
             status, result, error = "BLOCKED", {}, {
                 "code": "WORKER_OPERATION_UNSUPPORTED",
