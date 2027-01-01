@@ -139,7 +139,8 @@ class DynamicApprovalFixture(unittest.TestCase):
                                      "status": "SUCCEEDED", "result": {"execution_state": "NO_REPAIR_PROPOSALS"}}}
         supervisor = FakeSupervisor()
         adapter = WorkflowWorkerAdapter(self.store, self.engine, supervisor, "repair-worker")
-        adapter.execute_claimed_task(self.run["run_id"], claim)
+        dispatch_result = adapter.execute_claimed_task(self.run["run_id"], claim)
+        self.assertIsNotNone(supervisor.request, msg="Worker was not launched: " + repr(dispatch_result))
         payload = supervisor.request["payload"]
         self.assertEqual(payload["expected_repair_plan_fingerprint"], plan["plan_fingerprint"])
         self.assertEqual(payload["expected_repair_plan_artifact_sha256"], "sha256:plan-artifact")
