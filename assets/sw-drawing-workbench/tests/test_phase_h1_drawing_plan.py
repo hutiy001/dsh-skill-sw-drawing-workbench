@@ -12,6 +12,7 @@ if SCRIPTS not in sys.path:
 from swwb_core.drawing_plan import (
     DrawingPlanError, create_drawing_plan, verify_drawing_plan,
 )
+import solidworks_worker
 
 
 class DrawingPlanTests(unittest.TestCase):
@@ -89,6 +90,33 @@ class DrawingPlanTests(unittest.TestCase):
         with self.assertRaises(DrawingPlanError):
             verify_drawing_plan(plan)
 
+
+
+    def test_worker_persists_plan_without_invoking_cad_host(self):
+        output = os.path.join(self.temp.name, "review", "drawing-plan.json")
+        status, result, error = solidworks_worker._run_drawing_plan({
+            "allowed_roots": [self.temp.name],
+            "output_path": output,
+            "model": self.model,
+            "request": self.request,
+        })
+        self.assertEqual(status, "SUCCEEDED")
+        self.assertIsNone(error)
+        self.assertFalse(result["cad_host_invoked"])
+        self.assertTrue(os.path.isfile(output))
+        self.assertEqual(result["artifact"]["execution_state"], "PLAN_ONLY")
+
+    def test_worker_refuses_to_overwrite_plan_artifact(self):
+        output = os.path.join(self.temp.name, "drawing-plan.json")
+        with open(output, "w", encoding="utf-8") as stream:
+            stream.write("original")
+        with self.assertRaises(ValueError):
+            solidworks_worker._run_drawing_plan({
+                "allowed_roots": [self.temp.name], "output_path": output,
+                "model": self.model, "request": self.request,
+            })
+        with open(output, "r", encoding="utf-8") as stream:
+            self.assertEqual(stream.read(), "original")
 
 if __name__ == "__main__":
     unittest.main()
