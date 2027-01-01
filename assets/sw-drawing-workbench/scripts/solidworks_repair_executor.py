@@ -128,10 +128,17 @@ class SolidWorks2024RepairBackend(NativeRepairBackend):
     The backend does not create the copy. execute_repair_transaction owns that
     boundary and removes the derived file if apply or post-validation fails.
     """
-    def __init__(self, allowed_roots, post_report_path, visible=True,
-                 native_module=None, quality_module=None, windows_check=None):
+    def __init__(self, allowed_roots, post_report_path, source_assembly_path,
+                 source_sha256, visible=True, native_module=None,
+                 quality_module=None, windows_check=None):
         self.allowed_roots = list(allowed_roots or [])
-        self.post_report_path = os.path.abspath(post_report_path)
+        if not self.allowed_roots:
+            raise RepairPlanError("SW_REPAIR_ROOTS_REQUIRED", "Registered model-library roots are required")
+        self.source_assembly_path = self._path_allowed(source_assembly_path)
+        self.source_sha256 = str(source_sha256 or "")
+        if not self.source_sha256.startswith("sha256:"):
+            raise RepairPlanError("SW_REPAIR_SOURCE_HASH_REQUIRED", "Source assembly SHA-256 is required")
+        self.post_report_path = self._path_allowed(post_report_path)
         self.visible = bool(visible)
         self.native = native_module or N
         self.quality = quality_module
@@ -207,6 +214,10 @@ class SolidWorks2024RepairBackend(NativeRepairBackend):
 
     def apply(self, assembly_copy, proposals):
         assembly_copy = self._path_allowed(assembly_copy)
+        if assembly_copy == self.source_assembly_path:
+            raise RepairPlanError("SW_REPAIR_SOURCE_OVERWRITE", "Native adapter refuses to edit the source assembly")
+        if not os.path.isfile(self.source_assembly_path) or _sha256(self.source_assembly_path) != self.source_sha256:
+            raise RepairPlanError("SW_REPAIR_SOURCE_BASELINE_MISMATCH", "Original source assembly changed before repair")
         if not os.path.isfile(assembly_copy) or os.path.getsize(assembly_copy) <= 0:
             raise RepairPlanError("SW_REPAIR_COPY_MISSING", "Derived assembly copy is missing")
         if not isinstance(proposals, list) or not proposals:
@@ -217,6 +228,9 @@ class SolidWorks2024RepairBackend(NativeRepairBackend):
                                   "Refusing to overwrite post-repair quality evidence")
         sw = doc = None
         before = _sha256(assembly_copy)
+        if before != self.source_sha256:
+            raise RepairPlanError("SW_REPAIR_COPY_BASELINE_MISMATCH",
+                                  "Derived copy does not match the approved source assembly hash")
         try:
             sw, doc, asm = self._open_assembly(assembly_copy)
             self._verify_component_references(asm, doc)
@@ -308,6 +322,9 @@ class SolidWorks2024RepairBackend(NativeRepairBackend):
                 raise RepairPlanError("SW_REPAIR_SAVED_COPY_MISSING",
                                       "Saved derived assembly is missing or empty")
             after = _sha256(assembly_copy)
+            if _sha256(self.source_assembly_path) != self.source_sha256:
+                raise RepairPlanError("SW_REPAIR_SOURCE_MUTATED",
+                                      "Original source assembly changed during native repair")
             if after == before:
                 raise RepairPlanError("SW_REPAIR_SAVED_COPY_UNCHANGED",
                                       "Derived assembly hash did not change after the approved edit")
@@ -334,6 +351,9 @@ class SolidWorks2024RepairBackend(NativeRepairBackend):
         if assembly_copy != self._assembly_path or not self._applied_sha256:
             raise RepairPlanError("SW_REPAIR_VALIDATION_NOT_BOUND",
                                   "Post-check is not bound to this backend's applied assembly")
+        if _sha256(self.source_assembly_path) != self.source_sha256:
+            raise RepairPlanError("SW_REPAIR_SOURCE_MUTATED",
+                                  "Original source assembly changed before G5 post-validation")
         if _sha256(assembly_copy) != self._applied_sha256:
             raise RepairPlanError("SW_REPAIR_POSTCHECK_HASH_MISMATCH",
                                   "Assembly changed after repair and before G5 verification")
@@ -347,6 +367,9 @@ class SolidWorks2024RepairBackend(NativeRepairBackend):
         if not isinstance(result, dict) or result.get("status") != "PASS":
             raise RepairPlanError("REPAIR_POST_VALIDATION_FAILED",
                                   "Full G5 quality verification did not PASS")
+        if _sha256(self.source_assembly_path) != self.source_sha256:
+            raise RepairPlanError("SW_REPAIR_SOURCE_MUTATED",
+                                  "Original source assembly changed during G5 post-validation")
         if _sha256(assembly_copy) != self._applied_sha256:
             raise RepairPlanError("SW_REPAIR_POSTCHECK_MUTATED_ASSEMBLY",
                                   "G5 validation unexpectedly changed the repaired assembly")
