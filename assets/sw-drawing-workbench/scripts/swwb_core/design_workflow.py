@@ -432,6 +432,31 @@ class DesignWorkflowPlanner(object):
                     },
                 },
             })
+            repair_execute_id = "assembly.05.execute_approved_repairs"
+            repair_output_dir = os.path.join(os.path.dirname(os.path.abspath(assembly_execution["output_path"])), "repair")
+            repaired_assembly_path = os.path.join(repair_output_dir, "assembly_repaired.SLDASM")
+            post_repair_report_path = os.path.join(repair_output_dir, "review", "assembly_quality_post_repair.json")
+            tasks.append({
+                "task_id": repair_execute_id, "component_id": "ASSEMBLY",
+                "sequence": 5, "kind": "EXECUTE_ASSEMBLY_REPAIR",
+                "title": "Execute only the independently approved runtime G6 repair plan on a derived copy and rerun G5",
+                "depends_on": [repair_plan_id],
+                "approval_required": False,
+                "state": "READY_AFTER_DEPENDENCIES",
+                "execution_state": "DYNAMIC_PLAN_APPROVAL_REQUIRED",
+                "machine_validation_state": "MACHINE_VALIDATION_PENDING",
+                "worker_request": {
+                    "operation": "execute_assembly_repair",
+                    "payload": {
+                        "assembly_path": os.path.abspath(assembly_execution["output_path"]),
+                        "quality_report_path": report_path,
+                        "repair_plan_path": repair_plan_path,
+                        "output_path": repaired_assembly_path,
+                        "post_quality_report_path": post_repair_report_path,
+                        "allowed_roots": copy.deepcopy(assembly_execution["allowed_roots"]),
+                    },
+                },
+            })
             assembly_plan = {
                 "assembly_id": design_id + ".assembly",
                 "review_task_id": review_id,
@@ -440,7 +465,10 @@ class DesignWorkflowPlanner(object):
                 "quality_report_path": report_path,
                 "repair_plan_task_id": repair_plan_id,
                 "repair_plan_path": repair_plan_path,
-                "repair_execution_state": "NOT_IMPLEMENTED_NATIVE_BACKEND_REQUIRED",
+                "repair_execute_task_id": repair_execute_id,
+                "repaired_assembly_path": repaired_assembly_path,
+                "post_repair_quality_report_path": post_repair_report_path,
+                "repair_execution_state": "DYNAMIC_PLAN_APPROVAL_REQUIRED",
                 "depends_on_component_tasks": upstream,
                 "execution_state": "PLAN_ONLY",
                 "machine_validation_state": "MACHINE_VALIDATION_PENDING",
