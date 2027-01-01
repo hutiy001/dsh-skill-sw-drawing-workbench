@@ -1,6 +1,8 @@
 """Immutable project revision and design-baseline management."""
 from __future__ import annotations
 
+import json
+import os
 import uuid
 
 from .errors import ErrorCategory, WorkbenchError
@@ -75,3 +77,43 @@ class RevisionManager:
         if not project or not project["active_revision_id"]:
             return None
         return self.store.get_row("revisions", "revision_id", project["active_revision_id"])
+
+    def create_revision_from_snapshot(self, project_id, snapshot_path, allowed_roots,
+                                      reason, parent_revision_id=None,
+                                      actor="revision-manager", revision_id=None):
+        """Create a DRAFT revision only from a verified content-addressed snapshot."""
+        if not isinstance(allowed_roots, list) or not allowed_roots:
+            raise WorkbenchError("BASELINE_ROOTS_REQUIRED", "Allowed artifact roots are required",
+                                 category=ErrorCategory.INPUT)
+        canonical = os.path.realpath(os.path.abspath(snapshot_path))
+        inside = False
+        for root in allowed_roots:
+            root_path = os.path.normcase(os.path.realpath(os.path.abspath(root)))
+            target_path = os.path.normcase(canonical)
+            try:
+                if os.path.commonpath([root_path, target_path]) == root_path:
+                    inside = True
+                    break
+            except ValueError:
+                continue
+        if not inside or not os.path.isfile(canonical) or os.path.splitext(canonical)[1].lower() != ".json":
+            raise WorkbenchError("BASELINE_SNAPSHOT_PATH_INVALID",
+                                 "Snapshot must be an existing JSON file under allowed roots",
+                                 category=ErrorCategory.VALIDATION)
+        with open(canonical, "r", encoding="utf-8") as stream:
+            snapshot = json.load(stream)
+        from .baseline_snapshot import verify_baseline_snapshot, BaselineSnapshotError
+        try:
+            verify_baseline_snapshot(snapshot, allowed_roots, verify_files=True)
+        except BaselineSnapshotError as exc:
+            raise WorkbenchError("BASELINE_SNAPSHOT_INVALID", str(exc),
+                                 category=ErrorCategory.VALIDATION,
+                                 details={"snapshot_code": exc.code})
+        if snapshot.get("project_id") != project_id:
+            raise WorkbenchError("BASELINE_SNAPSHOT_PROJECT_MISMATCH",
+                                 "Snapshot belongs to a different project",
+                                 category=ErrorCategory.VALIDATION)
+        return self.create_revision(
+            project_id, snapshot, reason, parent_revision_id=parent_revision_id,
+            actor=actor, revision_id=revision_id,
+        )
