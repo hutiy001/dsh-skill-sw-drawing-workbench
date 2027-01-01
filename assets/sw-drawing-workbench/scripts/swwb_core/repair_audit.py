@@ -172,3 +172,74 @@ def append_audit_record(path, record):
         stream.flush()
         os.fsync(stream.fileno())
     return path
+
+def load_verified_reconciliation_record(path, expected_sha256, record_fingerprint,
+                                        allowed_roots, run_id, task_id, attempt):
+    """Load one verified ledger record suitable for resolving an unknown success.
+
+    The ledger path must be under an explicitly registered root and its whole-file
+    hash must match the caller's observed value. Only VERIFIED/NOOP records with
+    matching workflow identity and immutable source evidence are accepted.
+    """
+    if not isinstance(allowed_roots, list) or not allowed_roots:
+        raise RepairAuditError("REPAIR_AUDIT_ROOTS_REQUIRED", "allowed_roots is required")
+    canonical = os.path.realpath(os.path.abspath(_text(path, "ledger_path")))
+    allowed = False
+    for root in allowed_roots:
+        if not isinstance(root, str) or not root.strip():
+            continue
+        root_path = os.path.normcase(os.path.realpath(os.path.abspath(root)))
+        target_path = os.path.normcase(canonical)
+        try:
+            if os.path.commonpath([root_path, target_path]) == root_path:
+                allowed = True
+                break
+        except ValueError:
+            continue
+    if not allowed:
+        raise RepairAuditError("REPAIR_AUDIT_PATH_OUTSIDE_ROOTS", "ledger is outside registered roots")
+    if not os.path.isfile(canonical):
+        raise RepairAuditError("REPAIR_AUDIT_LEDGER_MISSING", "audit ledger does not exist")
+    if sha256_file(canonical) != expected_sha256:
+        raise RepairAuditError("REPAIR_AUDIT_LEDGER_HASH_MISMATCH", "audit ledger hash changed")
+    if os.path.getsize(canonical) > 10 * 1024 * 1024:
+        raise RepairAuditError("REPAIR_AUDIT_LEDGER_TOO_LARGE", "audit ledger exceeds 10 MiB limit")
+    found = None
+    with open(canonical, "r", encoding="utf-8") as stream:
+        for line_number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except ValueError:
+                raise RepairAuditError("REPAIR_AUDIT_LEDGER_CORRUPT",
+                                       "invalid JSONL record at line %d" % line_number)
+            if item.get("record_fingerprint") == record_fingerprint:
+                verify_repair_audit_record(item)
+                if found is not None:
+                    raise RepairAuditError("REPAIR_AUDIT_DUPLICATE_FINGERPRINT",
+                                           "record fingerprint occurs more than once")
+                found = item
+    if found is None:
+        raise RepairAuditError("REPAIR_AUDIT_RECORD_NOT_FOUND", "requested audit record is absent")
+    workflow = found.get("workflow") or {}
+    if (workflow.get("run_id") != run_id or workflow.get("task_id") != task_id
+            or workflow.get("attempt") != attempt):
+        raise RepairAuditError("REPAIR_AUDIT_WORKFLOW_MISMATCH",
+                               "audit record belongs to another workflow attempt")
+    status = (found.get("execution") or {}).get("status")
+    if status not in ("VERIFIED", "NOOP"):
+        raise RepairAuditError("REPAIR_AUDIT_NOT_SUCCESSFUL",
+                               "only VERIFIED or NOOP audit records can reconcile success")
+    if (found.get("source") or {}).get("immutable") is not True:
+        raise RepairAuditError("REPAIR_AUDIT_SOURCE_NOT_IMMUTABLE",
+                               "source assembly integrity is not confirmed")
+    evidence = found.get("evidence") or {}
+    if status == "VERIFIED" and not all(evidence.get(key) for key in
+                                        ("plan_artifact", "pre_quality", "post_quality", "derived_output")):
+        raise RepairAuditError("REPAIR_AUDIT_EVIDENCE_INCOMPLETE",
+                               "verified repair record lacks required evidence references")
+    if status == "NOOP" and not evidence.get("pre_quality"):
+        raise RepairAuditError("REPAIR_AUDIT_EVIDENCE_INCOMPLETE",
+                               "no-op record lacks pre-repair quality evidence")
+    return found
