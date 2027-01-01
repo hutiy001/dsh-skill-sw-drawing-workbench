@@ -70,6 +70,6 @@
   "assets/workbench_fixtures/waiver/review/visual.json": "547e7501ad2a65d841f045a376dd2c7928165d215b1a742762e73beb43ec1942",
   "assets/workbench_fixtures/waiver/review/visual_review.json": "6de05055df2ff19f307c9cafbbe771b43351478463731c392b013a0806b56dda",
   "assets/workbench_fixtures/waiver/review/visual_verdict.json": "2bd6f698f61d82010b7373d4f91de980301cf5fe0cb65ae8417f362ea4af851c",
-  "partlib/index.json": "a70b14209fd4c0128416c5df5c111b57d733d8141954aadea07404287249faae"
+  "partlib/index.template.json": "0fac7778a81073765a266f671106df0f0029d842ae833f1d0cbe09ea11618f1b"
  }
 }

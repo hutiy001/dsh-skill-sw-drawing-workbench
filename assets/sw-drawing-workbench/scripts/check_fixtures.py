@@ -5,7 +5,7 @@
 背景（PR #26 审查意见 3/5）：selftest 与真机门禁跑分时曾把 contract_fingerprint.json
 （内含本机绝对路径）、review/*.json 等运行态输出写回 assets/sample_job 与
 assets/workbench_fixtures，把机器数据带进了提交。本脚本对这两个目录（外加
-partlib/index.json）逐文件算 SHA256，与仓库内登记的 manifest 比对：
+partlib/index.template.json）逐文件算 SHA256，与仓库内登记的 manifest 比对：
 
     python scripts/check_fixtures.py            # 校验（CI 与每次自检后跑）
     python scripts/check_fixtures.py --update   # 仅在有意变更 fixture 时重新登记
@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MANIFEST = os.path.join(ROOT, "assets", "fixture_hashes.json")
 WATCH_ROOTS = ["assets/sample_job", "assets/workbench_fixtures"]
-WATCH_FILES = ["partlib/index.json"]
+WATCH_FILES = ["partlib/index.template.json"]
 
 
 def _iter_watch():

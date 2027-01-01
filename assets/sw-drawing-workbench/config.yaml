@@ -59,7 +59,7 @@ storage:
 
 asset_library:
   backend: "sqlite"
-  legacy_index: "partlib/index.json"
+  legacy_index: "~/.dsh/sw-workbench/partlib/legacy-index-backup.json"
   migration_mode: "metadata_only"
   default_lifecycle_status: "QUARANTINED"
   require_license_evidence: true

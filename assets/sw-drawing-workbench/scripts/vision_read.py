@@ -4,7 +4,7 @@ r"""vision_read.py — 本地 mmproj 视觉读图（v1.16.0，2026-11-04）
 
 ## 为什么有这个脚本
 
-学 `E:\专利\配件\SOLIDWORKS三维配件` 时，我只查了 `modlens doctor`，
+学 `用户配置的本地模型库` 时，我只查了 `modlens doctor`，
 看到「no vision provider」就下结论「198 张图片看不了」。
 **用户提醒：本地模型本来就配了视觉模块。**
 
