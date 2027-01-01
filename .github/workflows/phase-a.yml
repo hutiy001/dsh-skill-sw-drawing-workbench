@@ -84,5 +84,9 @@ jobs:
       - name: selftest --full (offline, 122 cases)
         working-directory: assets/sw-drawing-workbench
         run: python scripts/selftest.py --full
+      - name: Unit tests (full dependency profile)
+        # core-and-bundle 不装 numpy/trimesh，selftest 环境恢复用例在那里按设计跳过；
+        # 这里依赖齐全，61 个用例（含 Toolbox override 与环境还原）全部真实执行。
+        run: python -m unittest discover -s assets/sw-drawing-workbench/tests -p "test_*.py"
       - name: Fixture hash guard (run-state pollution check)
         run: python assets/sw-drawing-workbench/scripts/check_fixtures.py
