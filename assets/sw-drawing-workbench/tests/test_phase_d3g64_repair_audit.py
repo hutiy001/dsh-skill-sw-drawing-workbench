@@ -10,7 +10,7 @@ if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 from swwb_core.repair_audit import (
     RepairAuditError, append_audit_record, build_repair_audit_record,
-    verify_repair_audit_record,
+    verify_repair_audit_record, load_verified_reconciliation_record, sha256_file,
 )
 
 def make_context(outcome="SUCCESS", post_status="PASS", proposals=None, source_after=None, removed=True):
@@ -88,6 +88,54 @@ class RepairAuditTests(unittest.TestCase):
             with open(path, "r", encoding="utf-8") as stream:
                 rows = [json.loads(line) for line in stream]
             self.assertEqual(len(rows), 2)
+
+
+    def test_verified_ledger_record_can_reconcile_matching_attempt(self):
+        record = build_repair_audit_record(make_context(), created_at=100)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "repair_audit.jsonl")
+            append_audit_record(path, record)
+            loaded = load_verified_reconciliation_record(
+                path, sha256_file(path), record["record_fingerprint"],
+                [directory], "run-1", "repair-1", 2,
+            )
+            self.assertEqual(loaded["execution"]["status"], "VERIFIED")
+
+    def test_reconciliation_rejects_wrong_attempt_identity(self):
+        record = build_repair_audit_record(make_context(), created_at=100)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "repair_audit.jsonl")
+            append_audit_record(path, record)
+            with self.assertRaises(RepairAuditError):
+                load_verified_reconciliation_record(
+                    path, sha256_file(path), record["record_fingerprint"],
+                    [directory], "run-1", "repair-1", 1,
+                )
+
+    def test_reconciliation_rejects_ledger_outside_allowed_roots(self):
+        record = build_repair_audit_record(make_context(), created_at=100)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "repair_audit.jsonl")
+            append_audit_record(path, record)
+            with tempfile.TemporaryDirectory() as other:
+                with self.assertRaises(RepairAuditError):
+                    load_verified_reconciliation_record(
+                        path, sha256_file(path), record["record_fingerprint"],
+                        [other], "run-1", "repair-1", 2,
+                    )
+
+    def test_reconciliation_rejects_tampered_ledger_hash(self):
+        record = build_repair_audit_record(make_context(), created_at=100)
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "repair_audit.jsonl")
+            append_audit_record(path, record)
+            with open(path, "a", encoding="utf-8") as stream:
+                stream.write("{}\\n")
+            with self.assertRaises(RepairAuditError):
+                load_verified_reconciliation_record(
+                    path, "sha256:wrong", record["record_fingerprint"],
+                    [directory], "run-1", "repair-1", 2,
+                )
 
 if __name__ == "__main__":
     unittest.main()
