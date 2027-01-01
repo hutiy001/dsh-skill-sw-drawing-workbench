@@ -72,7 +72,7 @@ class WorkflowWorkerAdapter(object):
             }
 
         approval = None
-        if task_plan.get("approval_required"):
+        if task_plan.get("approval_required") or task_plan.get("kind") == "EXECUTE_ASSEMBLY_REPAIR":
             required_fingerprint = self.engine.required_approval_fingerprint(run_id, task_id)
             if required_fingerprint is not None:
                 approval = self.store.connection.execute(
@@ -106,6 +106,7 @@ class WorkflowWorkerAdapter(object):
                 "reason": approval["reason"],
                 "plan_fingerprint": approval["plan_fingerprint"],
                 "attempt_number": approval["attempt_number"],
+                "independent_engineer": bool(approval["independent_engineer_review"]),
             }
         try:
             remaining = (
