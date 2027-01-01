@@ -12,6 +12,7 @@ Covers the review follow-up on the hermetic Toolbox root override:
    (TOOLBOX_ROOT_OVERRIDE / PARTLIB_INDEX_OVERRIDE) when it finishes.
 """
 import io
+import importlib.util
 import json
 import os
 import subprocess
@@ -121,6 +122,15 @@ sys.exit(rc)
 
 class SelftestEnvironmentHygieneTests(unittest.TestCase):
     def test_selftest_restores_caller_environment_when_finished(self):
+        # selftest --full aborts in preflight_deps when numpy/trimesh are not
+        # installed (e.g. the minimal core-and-bundle CI job).  The real
+        # run happens in selftest-gates where those dependencies exist; here we
+        # skip instead of asserting an unrelated dependency-preflight failure.
+        missing = [name for name in ("numpy", "trimesh")
+                   if importlib.util.find_spec(name) is None]
+        if missing:
+            self.skipTest("selftest --full needs %s (covered by selftest-gates)"
+                          % "/".join(missing))
         with tempfile.TemporaryDirectory(prefix="swwb_env_test_") as root:
             caller_toolbox = _make_gb_root(root, "caller_toolbox")
             caller_partlib = os.path.join(root, "caller_partlib_index.json")
