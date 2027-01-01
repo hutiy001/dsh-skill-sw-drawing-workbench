@@ -54,6 +54,10 @@ class RevisionImpactTests(unittest.TestCase):
         with self.assertRaises(RevisionImpactError):
             analyze_revision_impact({}, {}, {"A": "B"})
 
+    def test_dependency_graph_rejects_non_string_nodes(self):
+        with self.assertRaises(RevisionImpactError):
+            analyze_revision_impact({}, {}, {"A": [None]})
+
     def test_tampered_impact_rejected(self):
         result = analyze_revision_impact({"a": 1}, {"a": 2})
         result["change_count"] = 99
