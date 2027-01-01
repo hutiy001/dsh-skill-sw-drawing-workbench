@@ -14,6 +14,14 @@ concurrency:
   group: phase-a-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # GitHub 托管 windows-latest 的默认控制台/管道编码是 cp1252。脚本向 stdout/stderr
+  # 写中文或 ↔（U+2194）会直接 UnicodeEncodeError（validate_contract 的 WARN 行
+  # 已在 d1a9b8e 上复现）。全 workflow 统一 UTF-8：子进程继承 PYTHONUTF8，
+  # subprocess text=True 的捕获端在 UTF-8 mode 下也按 UTF-8 解码。
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
 jobs:
   core-and-bundle:
     runs-on: windows-latest

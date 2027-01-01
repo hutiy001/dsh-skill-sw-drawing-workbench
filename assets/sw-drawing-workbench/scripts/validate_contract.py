@@ -2141,6 +2141,14 @@ def selftest() -> int:
 
 
 def main(argv: list) -> int:
+    # Windows 非 UTF-8 控制台（如 github runner 的 cp1252）下，WARN 行里的
+    # 中文/↔ 会抛 UnicodeEncodeError，把「校验通过」变成进程崩溃（CI 实测）。
+    # 保留原编码、只把不可编码字符降级为 ?，不改变判定结果与退出码。
+    try:
+        sys.stdout.reconfigure(errors="replace")
+        sys.stderr.reconfigure(errors="replace")
+    except Exception:
+        pass
     if argv and "--selftest" in argv:
         return selftest()
     if not argv:
