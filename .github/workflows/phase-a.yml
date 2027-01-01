@@ -22,6 +22,7 @@ on:
       - develop/v2.1-phase-h1.1-drawing-quality-gate
       - develop/v2.1-phase-h1.2-drawing-templates
       - develop/v2.1-phase-h2-revision-impact
+      - develop/v2.1-phase-h2.1-baseline-snapshot
       - develop/v2.1-phase-d3g5
       - develop/v2.1-phase-d3g6
       - develop/v2.1-phase-d3g6-2
