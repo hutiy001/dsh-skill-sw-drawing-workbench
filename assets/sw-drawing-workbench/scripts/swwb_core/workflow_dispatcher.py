@@ -73,13 +73,15 @@ class WorkflowWorkerAdapter(object):
 
         approval = None
         if task_plan.get("approval_required"):
-            approval = self.store.connection.execute(
-                "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
-                "AND attempt_number=? AND decision='APPROVED' AND plan_fingerprint=? "
-                "ORDER BY created_at DESC LIMIT 1",
-                (run_id, task_id, claim["attempt_number"], run["plan_fingerprint"]),
-            ).fetchone()
-            if not approval:
+            required_fingerprint = self.engine.required_approval_fingerprint(run_id, task_id)
+            if required_fingerprint is not None:
+                approval = self.store.connection.execute(
+                    "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
+                    "AND attempt_number=? AND decision='APPROVED' AND plan_fingerprint=? "
+                    "ORDER BY created_at DESC LIMIT 1",
+                    (run_id, task_id, claim["attempt_number"], required_fingerprint),
+                ).fetchone()
+            if required_fingerprint is not None and not approval:
                 return {
                     "transport_state": "NOT_STARTED", "outcome_unknown": False,
                     "workflow": self._fail_claim(
