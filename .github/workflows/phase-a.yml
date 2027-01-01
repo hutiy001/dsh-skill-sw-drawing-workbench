@@ -5,6 +5,7 @@ on:
     branches:
       - develop/v2.0.1
       - fix/sw2024-real-machine-findings
+      - fix/partlib-index-governance
       - main
   pull_request:
     branches:
@@ -86,7 +87,9 @@ jobs:
         run: python scripts/selftest.py --full
       - name: Unit tests (full dependency profile)
         # core-and-bundle 不装 numpy/trimesh，selftest 环境恢复用例在那里按设计跳过；
-        # 这里依赖齐全，61 个用例（含 Toolbox override 与环境还原）全部真实执行。
+        # 这里依赖齐全，所有用例（含 Toolbox override 与环境还原）全部真实执行。
         run: python -m unittest discover -s assets/sw-drawing-workbench/tests -p "test_*.py"
+      - name: Private partlib isolation
+        run: python assets/sw-drawing-workbench/scripts/partlib.py selftest
       - name: Fixture hash guard (run-state pollution check)
         run: python assets/sw-drawing-workbench/scripts/check_fixtures.py

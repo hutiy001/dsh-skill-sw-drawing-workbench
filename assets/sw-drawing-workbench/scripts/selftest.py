@@ -1011,10 +1011,10 @@ def main():
                              ok and "WEBSHAPE_BAD_IMAGE" in err, "rc=%s" % rc))
 
     # ── 段落 7：partlib 本地模型库（索引在仓库内，离线可跑）──────────────────
-    idx = os.path.join(ROOT, "partlib", "index.json")
+    idx = os.path.join(ROOT, "partlib", "index.template.json")
     if not os.path.exists(idx):
-        results.append(check("跳过：partlib 索引缺失（partlib/index.json）", True,
-                             "SKIP — 无索引不判失败"))
+        results.append(check("partlib 模板缺失", False,
+                             "missing index.template.json"))
     else:
         # 真实索引的 root 指向本机模型库目录，可能未挂载/已移动——本段改为
         # hermetic 夹具：临时 root + 临时索引（PARTLIB_INDEX_OVERRIDE），用例

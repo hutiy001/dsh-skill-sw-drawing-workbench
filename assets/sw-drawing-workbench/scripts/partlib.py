@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """partlib.py — 本地零件模型库：搜索 / 取用 / 比例缩放。
 
-数据源
-    partlib/index.json   由本脚本 ``rebuild`` 子命令扫描生成（默认根目录
+数据源：用户目录配置。先 init --root <目录>，再 scan。
+
+子命令扫描生成（默认根目录
                          E:\\专利\\配件\\SOLIDWORKS三维配件，可用 --root 覆盖）。
 
 子命令
@@ -39,8 +40,8 @@ from difflib import SequenceMatcher
 
 from logio import parse_cli
 
-INDEX_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "partlib", "index.json")
-DEFAULT_ROOT = r"E:\专利\配件\SOLIDWORKS三维配件"
+import hashlib
+from pathlib import Path
 
 GEOM_OK = {".step", ".stp", ".stl", ".igs", ".iges", ".obj", ".3mf"}   # build123d 可读
 SW_OK = {".sldprt", ".sldasm"}                                        # SolidWorks COM 可缩放
@@ -56,41 +57,154 @@ EXIT_ROOT_STALE = 59   # 索引 root 目录不存在/不可访问（路径漂移
 
 # ---------------------------------------------------------------- 索引 ----
 
+def index_path():
+    override = os.environ.get("PARTLIB_INDEX_OVERRIDE")
+    if override is not None:
+        if not override.strip():
+            raise ValueError("Empty PARTLIB_INDEX_OVERRIDE")
+        return Path(override).absolute()
+    return Path.home() / ".dsh" / "sw-workbench" / "partlib" / "index.json"
+
+
+def config_path():
+    path = index_path()
+    if "PARTLIB_INDEX_OVERRIDE" in os.environ:
+        return path.with_name(path.name + ".roots.json")
+    return path.with_name("roots.json")
+
+
+def write_json(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf8",
+                                     delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        except Exception:
+            f.close()
+            tmp.unlink()
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def read_json(path):
+    with path.open(encoding="utf-8-sig") as f:
+        obj = json.load(f)
+    if not isinstance(obj, dict):
+        raise ValueError("Expected JSON object")
+    return obj
+
+
+def roots():
+    obj = read_json(config_path())
+    rows = obj.get("roots")
+    if obj.get("schema_version") != 2 or not isinstance(rows, list):
+        raise ValueError("Invalid roots.json")
+    seen = set()
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("path"), str)
+                or not os.path.isabs(row["path"]) or not isinstance(row.get("root_id"), str)
+                or not row["root_id"] or row["root_id"] in seen):
+            raise ValueError("Invalid root")
+        seen.add(row["root_id"])
+    return rows
+
+
+def root_record(path, label=None):
+    if not path.strip():
+        raise ValueError("Empty root")
+    p = Path(path).expanduser().resolve()
+    if not p.is_dir():
+        sys.exit(EXIT_FILE_NOT_FOUND)
+    key = hashlib.sha256(os.path.normcase(str(p)).encode()).hexdigest()[:16]
+    return dict(root_id=key, label=label or p.name, path=str(p))
+
+
+def save_roots(rows):
+    if len({r["root_id"] for r in rows}) != len(rows):
+        raise ValueError("Duplicate model root")
+    write_json(config_path(), dict(schema_version=2, roots=rows))
+
+
+def cmd_roots(args):
+    if args.cmd == "init":
+        if config_path().exists() or index_path().exists():
+            raise ValueError("Already initialized; use roots add or rebuild --migrate")
+        paths = args.root or [input("模型库目录: ")]
+        rows = [root_record(p) for p in paths]
+    else:
+        rows = roots()
+        if args.action == "list":
+            print(json.dumps(rows, ensure_ascii=False))
+            return 0
+        if args.action == "add":
+            rows.append(root_record(args.path, args.label))
+        else:
+            if not any(r["root_id"] == args.root_id for r in rows):
+                raise ValueError("Unknown root_id")
+            if not args.yes and input("仅移除配置，确认请输入 yes: ") != "yes":
+                return 1
+            rows = [r for r in rows if r["root_id"] != args.root_id]
+    save_roots(rows)
+    print("Configuration saved. Run partlib.py scan")
+    return 0
+
+
 def load_index():
-    p = os.environ.get("PARTLIB_INDEX_OVERRIDE") or INDEX_PATH
-    p = os.path.abspath(p)
-    if not os.path.exists(p):
-        sys.stderr.write(
-            "ERROR PARTLIB_INDEX_MISSING(56): 索引不存在，先执行 "
-            "`python scripts/partlib.py rebuild --root <模型根目录>`\n")
-        sys.exit(EXIT_INDEX_MISSING)
-    with open(p, encoding="utf-8") as f:
-        return json.load(f)
+    idx = read_json(index_path())
+    if idx.get("schema_version", 1) == 1 and isinstance(idx.get("items"), list):
+        return idx
+    if idx.get("schema_version") != 2 or not isinstance(idx.get("entries"), list):
+        raise ValueError("Invalid index")
+    mapping = {r["root_id"]: r for r in roots()}
+    if list(mapping) != idx.get("roots"):
+        raise ValueError("Configuration changed; run scan")
+    for entry in idx["entries"]:
+        row = mapping[entry["root_id"]]
+        entry["label"] = row.get("label", "")
+    # Earlier v2 scans used path order. Keep the original single-library tie order.
+    order = {key: i for i, key in enumerate(mapping)}
+    idx["entries"].sort(key=lambda r: (order[r["root_id"]], r["category"], r["ext"], r["name"]))
+    return dict(root=next((r["path"] for r in mapping.values()), None),
+                paths={k: v["path"] for k, v in mapping.items()}, items=idx["entries"])
 
 
 def ensure_root(idx):
-    """校验索引 root 目录是否仍可访问。
-
-    索引里的 root 是路径快照，库被移动后它会静默失效：search 仍返回 ok:true
-    （只查内存里的 items，不碰磁盘），fetch 却在 shutil.copy2 时抛
-    FileNotFoundError 原始 traceback —— 上游把任何异常当成「T0 不可用」静默降级
-    到在线取形。返回校验通过的 root；失效则返回 None 并写入干净的错误
-    （不再静默、不再 traceback）。
-    """
     root = idx.get("root")
-    if not root or not os.path.isdir(root):
-        sys.stderr.write(
-            "ERROR PARTLIB_ROOT_STALE(59): 索引 root 目录不存在或不可访问: %r\n"
-            "  请执行: python scripts/partlib.py rebuild --root <正确的模型根目录>\n"
-            % root)
+    if not root or not all(os.path.isdir(p) for p in idx.get("paths", {"": root}).values()):
+        sys.stderr.write("ERROR PARTLIB_ROOT_STALE(59): check roots and rescan\n")
         return None
     return root
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for data in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(data)
+    return h.hexdigest()
+
+
+def inside(path, root):
+    try:
+        Path(path).resolve().relative_to(Path(root).resolve())
+        return True
+    except ValueError:
+        return False
 
 
 def iter_files(root):
     exts = {".sldprt", ".sldasm", ".step", ".stp", ".stl", ".igs", ".iges",
             ".x_b", ".x_t", ".ipt", ".catpart", ".catproduct", ".sat", ".3mf", ".obj", ".3dm"}
-    for dirpath, _dirnames, filenames in os.walk(root):
+    def scan_error(exc):
+        raise exc
+
+    for dirpath, _dirnames, filenames in os.walk(root, onerror=scan_error):
         for fn in filenames:
             ext = os.path.splitext(fn)[1].lower()
             if ext in exts:
@@ -110,23 +224,46 @@ def iter_files(root):
 
 
 def cmd_rebuild(args):
-    root = os.path.abspath(args.root)
-    if not os.path.isdir(root):
-        sys.stderr.write("ERROR PARTLIB_FILE_NOT_FOUND(55): 根目录不存在 %s\n" % root)
-        return EXIT_FILE_NOT_FOUND
-    rows = sorted(iter_files(root), key=lambda r: (r["category"], r["ext"], r["name"]))
-    # rebuild 的输出也尊重 PARTLIB_INDEX_OVERRIDE：hermetic 自检与
-    # 实机测试都不该悄悄改写仓库内的正式索引（读路径早已尊重 override，
-    # 写路径不同步是 2027-01-01 实机测试发现的口径漂移）。
-    out = os.path.abspath(os.environ.get("PARTLIB_INDEX_OVERRIDE") or INDEX_PATH)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump({"root": root, "generated": "rebuild", "count": len(rows),
-                   "items": rows}, f, ensure_ascii=False, indent=1)
-    print("✅ 索引重建: %d 个模型 -> %s" % (len(rows), out))
+    out = index_path()
+    if args.migrate:
+        old = read_json(out)
+        if args.root or old.get("schema_version", 1) != 1 or config_path().exists():
+            raise ValueError("Migration requires an unconfigured v1 index")
+        sources = [root_record(old["root"])]
+        with out.with_name(out.name + ".v1.bak").open("xb") as backup:
+            backup.write(out.read_bytes())
+    elif args.root:
+        sources = [root_record(p) for p in args.root]
+    else:
+        sources = roots()
+    if not sources:
+        raise ValueError("No configured roots")
+    entries = []
+    seen = set()
+    for row in sources:
+        root = row["path"]
+        if not os.path.isdir(root):
+            return EXIT_ROOT_STALE
+        for item in iter_files(root):
+            path = Path(root) / item["rel_path"]
+            real = path.resolve()
+            if real in seen or not inside(real, root):
+                continue
+            seen.add(real)
+            st = path.stat()
+            item.update(root_id=row["root_id"], size=st.st_size, mtime_ns=st.st_mtime_ns)
+            if args.check_hash:
+                item["sha256"] = digest(path)
+            entries.append(item)
+    order = {r["root_id"]: i for i, r in enumerate(sources)}
+    entries.sort(key=lambda r: (order[r["root_id"]], r["category"], r["ext"], r["name"]))
+    if args.root or args.migrate:
+        save_roots(sources)
+    write_json(out, dict(schema_version=2, roots=[r["root_id"] for r in sources],
+                         count=len(entries), entries=entries))
+    print("Indexed %d models" % len(entries))
     return 0
 
-# ---------------------------------------------------------------- 搜索 ----
 
 def _sim(a, b):
     """归一化相似度：子串命中 > SequenceMatcher。"""
@@ -142,7 +279,7 @@ def do_search(items, q, cat=None, exts=None, limit=20):
         pool = [r for r in pool if qn_free(cat, r["category"])]
     if exts:
         allowed = {e.lstrip(".").lower() for e in exts}
-        pool = [r for r in pool if r["ext"] in allowed]
+        pool = [r for r in pool if r["ext"].lower() in allowed]
     if not qn:
         return pool[:limit]
     scored = []
@@ -163,9 +300,21 @@ def qn_free(needle, hay):
 
 # ---------------------------------------------------------------- 取用 ----
 
-def cmd_fetch(args):
+def selected_index(args):
     idx = load_index()
-    root = ensure_root(idx)
+    if args.root_id:
+        if args.root_id not in idx.get("paths", {}):
+            raise ValueError("Unknown root_id")
+        idx["root"] = idx["paths"][args.root_id]
+        idx["items"] = [r for r in idx["items"] if r["root_id"] == args.root_id]
+    if args.rel_path:
+        idx["items"] = [r for r in idx["items"] if r["rel_path"] == args.rel_path]
+    return idx
+
+
+def cmd_fetch(args):
+    idx = selected_index(args)
+    root = ensure_root({"root": idx["root"]} if args.root_id else idx)
     if root is None:
         return EXIT_ROOT_STALE
     hits = do_search(idx["items"], args.q, cat=args.cat,
@@ -176,18 +325,42 @@ def cmd_fetch(args):
                          ensure_ascii=False))
         return 1
     outdir = os.path.abspath(args.out)
+    if any(inside(outdir, x) for x in idx.get("paths", {"": root}).values()):
+        return EXIT_FILE_NOT_FOUND
     os.makedirs(outdir, exist_ok=True)
     copied = []
     for r in hits[:args.n]:
-        src = os.path.join(root, r["rel_path"])
+        base = idx["paths"][r["root_id"]] if "paths" in idx else root
+        src = os.path.join(base, r["rel_path"])
+        if not inside(src, base):
+            return EXIT_FILE_NOT_FOUND
         if not os.path.isfile(src):
             sys.stderr.write(
                 "ERROR PARTLIB_FILE_NOT_FOUND(55): 索引条目指向的文件不存在: %s\n"
                 % src)
             return EXIT_FILE_NOT_FOUND
         dst = os.path.join(outdir, os.path.basename(src))
-        shutil.copy2(src, dst)
-        copied.append({"src": src, "dst": dst, **r})
+        stat = os.stat(src)
+        if "size" in r and (stat.st_size, stat.st_mtime_ns) != (r["size"], r["mtime_ns"]):
+            return EXIT_FILE_NOT_FOUND
+        expected = digest(src) if args.check_hash else None
+        if expected and r.get("sha256", expected) != expected:
+            return EXIT_FILE_NOT_FOUND
+        if os.path.lexists(dst):
+            stem, ext = os.path.splitext(dst)
+            number = 2
+            while os.path.lexists(dst):
+                dst = "%s_%d%s" % (stem, number, ext)
+                number += 1
+        try:
+            with open(src, "rb") as source, open(dst, "xb") as target:
+                shutil.copyfileobj(source, target)
+        except FileExistsError:
+            return EXIT_FILE_NOT_FOUND
+        if expected and digest(dst) != expected:
+            os.remove(dst)
+            return EXIT_FILE_NOT_FOUND
+        copied.append({**r, "src": src, "dst": dst})
         print(json.dumps({"ok": True, "copied": copied[-1]}, ensure_ascii=False))
     return 0
 
@@ -255,7 +428,7 @@ def geom_scale(path, factor, out_path, out_kind=None):
     if kind == "mesh":
         shape.apply_scale(factor)
         shape.export(out_path)
-        return "mesh" if os.path.splitext(out_path)[1].lower() == ".obj" else "step"
+        return "mesh"
     shape = shape.scale(factor)
     okind = out_kind or (kind if kind in ("step", "stl") else "step")
     _export(shape, okind, out_path)
@@ -438,6 +611,22 @@ def cmd_scale(args):
         return EXIT_FILE_NOT_FOUND
     ext = os.path.splitext(src)[1].lower()
 
+    suffix = ext if ext in (".obj", ".3mf") else ".step"
+    if ext in SW_OK:
+        suffix = ".SLDPRT"
+    protected = [r["path"] for r in roots()] if config_path().exists() else []
+    if not protected and index_path().is_file():
+        legacy = read_json(index_path()).get("root")
+        if legacy:
+            protected.append(legacy)
+    # Preserve adjacent output for working copies. Never default to a library.
+    folder = os.getcwd() if any(inside(src, r) for r in protected) else os.path.dirname(src)
+    out = os.path.abspath(args.out or os.path.join(folder, Path(src).stem + "_scaled" + suffix))
+    if (os.path.lexists(out) or not math.isfinite(args.target_dim) or args.target_dim <= 0
+            or any(inside(out, r) for r in protected)):
+        sys.stderr.write("ERROR PARTLIB_SCALE_FAILED(54): use a fresh output outside the library and a positive dimension\n")
+        return EXIT_SCALE_FAILED
+
     if ext in GEOM_OK:
         try:
             info0 = geom_info(src)
@@ -458,8 +647,6 @@ def cmd_scale(args):
             sys.stderr.write("ERROR PARTLIB_SCALE_FAILED(54): 包围盒该维度为 0\n")
             return EXIT_SCALE_FAILED
         factor = args.target_dim / base
-        out = os.path.abspath(args.out) if args.out else \
-            os.path.splitext(src)[0] + "_scaled.step"
         try:
             okind = geom_scale(src, factor, out)
         except Exception as e:
@@ -475,8 +662,6 @@ def cmd_scale(args):
         return 0
 
     if ext in SW_OK:
-        out = os.path.abspath(args.out) if args.out else \
-            os.path.splitext(src)[0] + "_scaled.SLDPRT"
         rc = sw_scale_vba(src, args.target_dim,
                           None if args.dim == "auto" else args.dim, out)
         return rc
@@ -497,12 +682,8 @@ def cmd_selftest(args):
         if not ok:
             fails.append(name)
 
-    # 1) ensure_root 正向：真实索引 root 可访问
-    real_root = (load_index().get("root")
-                 if os.path.exists(os.environ.get("PARTLIB_INDEX_OVERRIDE")
-                                  or INDEX_PATH) else None)
-    case("ensure_root 真实索引 root 通过",
-         real_root is not None and ensure_root({"root": real_root}) == real_root)
+    with tempfile.TemporaryDirectory() as tmp:
+        case("temporary root", ensure_root({"root": tmp}) == tmp)
     # 2) ensure_root 负向：目录不存在
     bad = os.path.join(tempfile.gettempdir(), "partlib_no_such_root_%d" % os.getpid())
     case("ensure_root 失效 root 判死", ensure_root({"root": bad}) is None)
@@ -530,21 +711,16 @@ def cmd_selftest(args):
              pf.returncode == EXIT_ROOT_STALE, "rc=%s" % pf.returncode)
     finally:
         shutil.rmtree(tmpd, ignore_errors=True)
-    # 5) 冒烟：真实 fetch 能从新根取到真实文件
-    if real_root:
-        tmpd = tempfile.mkdtemp(prefix="pl-smoke-")
-        try:
-            ps = subprocess.run(
-                [sys.executable, os.path.abspath(__file__), "fetch", "--q", "轴承",
-                 "--n", "1", "--out", tmpd],
-                capture_output=True, text=True)
-            files = [f for f in os.listdir(tmpd) if not f.startswith(".")]
-            case("冒烟：真实 fetch 取到文件（新根可解析）",
-                 ps.returncode == 0 and len(files) == 1
-                 and os.path.isfile(os.path.join(tmpd, files[0])),
-                 "rc=%s files=%d" % (ps.returncode, len(files)))
-        finally:
-            shutil.rmtree(tmpd, ignore_errors=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        lib = Path(tmp) / "lib"
+        lib.mkdir()
+        (lib / "sample.step").write_bytes(b"sample")
+        env = dict(os.environ, PARTLIB_INDEX_OVERRIDE=str(Path(tmp) / "index.json"))
+        for cmd in (["rebuild", "--root", str(lib)], ["fetch", "--q", "sample",
+                     "--out", tmp, "--check-hash"]):
+            result = subprocess.run([sys.executable, __file__] + cmd, env=env, capture_output=True)
+            case(cmd[0], result.returncode == 0)
+        case("copy verified", (Path(tmp) / "sample.step").is_file())
 
     print()
     if fails:
@@ -556,8 +732,8 @@ def cmd_selftest(args):
 # ---------------------------------------------------------------- main ----
 
 def cmd_search(args):
-    idx = load_index()
-    root = ensure_root(idx)
+    idx = selected_index(args)
+    root = ensure_root({"root": idx["root"]} if args.root_id else idx)
     if root is None:
         print(json.dumps({"ok": False, "reason": "root_stale",
                           "root": idx.get("root")}, ensure_ascii=False))
@@ -566,6 +742,8 @@ def cmd_search(args):
                      exts=(args.ext.split(",") if args.ext else None),
                      limit=args.limit)
     out = {"ok": True, "count": len(hits), "root": root, "hits": hits}
+    if "paths" in idx:
+        out["roots"] = idx["paths"]
     # 品类错配提醒（v1.8.3.4）：关键词命中 ≠ 同一种东西。
     #
     # 真机踩过：搜「散热器」命中 3 条，全标着 category=散热器，看着像是 T0 命中；
@@ -605,12 +783,17 @@ def main():
     p.add_argument("--cat", default=None, help="限定分类")
     p.add_argument("--ext", default=None, help="限定格式，如 sldprt,step")
     p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--root-id")
+    p.add_argument("--rel-path")
     p.set_defaults(func=cmd_search)
 
     p = sub.add_parser("fetch", help="搜索并复制到运行目录")
     p.add_argument("--q", required=True)
+    p.add_argument("--root-id")
+    p.add_argument("--rel-path")
     p.add_argument("--cat", default=None)
     p.add_argument("--ext", default=None)
+    p.add_argument("--check-hash", action="store_true")
     p.add_argument("--n", type=int, default=1)
     p.add_argument("--out", default=".", help="输出目录")
     p.set_defaults(func=cmd_fetch)
@@ -627,15 +810,35 @@ def main():
     p.add_argument("--file", required=True)
     p.set_defaults(func=cmd_info)
 
-    p = sub.add_parser("rebuild", help="重建索引")
-    p.add_argument("--root", default=DEFAULT_ROOT)
+    p = sub.add_parser("init")
+    p.add_argument("--root", action="append")
+    p.set_defaults(func=cmd_roots)
+    p = sub.add_parser("roots")
+    p.set_defaults(func=cmd_roots)
+    actions = p.add_subparsers(dest="action", required=True)
+    actions.add_parser("list")
+    add = actions.add_parser("add")
+    add.add_argument("path")
+    add.add_argument("--label")
+    remove = actions.add_parser("remove")
+    remove.add_argument("root_id")
+    remove.add_argument("--yes", action="store_true")
+
+    p = sub.add_parser("rebuild", aliases=["scan"])
+    p.add_argument("--root", action="append")
+    p.add_argument("--check-hash", action="store_true")
+    p.add_argument("--migrate", action="store_true")
     p.set_defaults(func=cmd_rebuild)
 
     p = sub.add_parser("selftest", help="内置自检（无需 SolidWorks）")
     p.set_defaults(func=cmd_selftest)
 
     args = parse_cli(ap)
-    sys.exit(args.func(args))
+    try:
+        sys.exit(args.func(args))
+    except (OSError, ValueError, TypeError, KeyError, EOFError) as exc:
+        sys.stderr.write("ERROR PARTLIB_INDEX_MISSING(56): %s; run init and scan\n" % exc)
+        sys.exit(EXIT_INDEX_MISSING)
 
 
 if __name__ == "__main__":

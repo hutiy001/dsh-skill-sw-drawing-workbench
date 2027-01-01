@@ -141,7 +141,7 @@ def mate_coverage_checks(contract: dict) -> list:
             "里声明并写 reason。" % "、".join(slides[:12]))
 
     # ── 配合密度与类型配比（v1.15.0，2026-11-04 从真实图纸学来的）──
-    # 数据来源：本机本地库 E:\专利\配件\SOLIDWORKS三维配件，30 个真实装配体实测。
+    # 数据来源：本机本地库 用户配置的本地模型库，30 个真实装配体实测。
     #
     #   配合/件 中位 2.13，范围 1.25~2.77
     #   Concentric 47.5% + Coincident 38.5% = 86%
