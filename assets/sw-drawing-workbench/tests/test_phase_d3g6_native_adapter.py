@@ -181,6 +181,7 @@ class SolidWorksRepairAdapterTests(unittest.TestCase):
     def _proposal(self, **overrides):
         proposal = {
             "action": "ADJUST_MATE_DISTANCE",
+            "issue_code": "MATE_FEATURE_ERROR",
             "target_feature": "Distance1",
             "configuration_name": "Default",
             "expected_current": "12.0 mm",
