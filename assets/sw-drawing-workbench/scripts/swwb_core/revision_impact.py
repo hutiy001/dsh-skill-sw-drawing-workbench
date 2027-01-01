@@ -74,6 +74,9 @@ def _dependency_edges(graph):
                 raise RevisionImpactError("REVISION_DEPENDENCY_GRAPH_INVALID",
                                           "dependency graph maps component IDs to lists")
             for dependency in dependencies:
+                if not isinstance(dependency, str) or not dependency.strip():
+                    raise RevisionImpactError("REVISION_DEPENDENCY_GRAPH_INVALID",
+                                              "dependency IDs must be non-empty strings")
                 edges.append((dependency, component))
     elif isinstance(graph, list):
         for item in graph:
@@ -82,7 +85,8 @@ def _dependency_edges(graph):
                                           "dependency edges must be objects")
             source = item.get("depends_on")
             target = item.get("component_id")
-            if not isinstance(source, str) or not isinstance(target, str):
+            if (not isinstance(source, str) or not source.strip()
+                    or not isinstance(target, str) or not target.strip()):
                 raise RevisionImpactError("REVISION_DEPENDENCY_GRAPH_INVALID",
                                           "dependency edge requires depends_on and component_id")
             edges.append((source, target))
