@@ -19,6 +19,7 @@ class WorkflowWorkerAdapter(object):
         "BUILD_FEATURE_GRAPH_PART": "build_feature_graph_part",
         "VALIDATE_ASSEMBLY_QUALITY": "validate_assembly_quality",
         "PLAN_ASSEMBLY_REPAIRS": "plan_assembly_repairs",
+        "EXECUTE_ASSEMBLY_REPAIR": "execute_assembly_repair",
     }
 
     def __init__(self, store, engine, supervisor, worker_id):
@@ -76,11 +77,15 @@ class WorkflowWorkerAdapter(object):
         if task_plan.get("approval_required") or task_plan.get("kind") == "EXECUTE_ASSEMBLY_REPAIR":
             required_fingerprint = self.engine.required_approval_fingerprint(run_id, task_id)
             if required_fingerprint is not None:
-                approval = self.store.connection.execute(
+                approval_sql = (
                     "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
                     "AND attempt_number=? AND decision='APPROVED' AND plan_fingerprint=? "
-                    "AND independent_engineer_review=1 ORDER BY created_at DESC LIMIT 1",
-                    (run_id, task_id, claim["attempt_number"], required_fingerprint),
+                )
+                if task_plan.get("kind") == "EXECUTE_ASSEMBLY_REPAIR":
+                    approval_sql += "AND independent_engineer_review=1 "
+                approval_sql += "ORDER BY created_at DESC LIMIT 1"
+                approval = self.store.connection.execute(
+                    approval_sql, (run_id, task_id, claim["attempt_number"], required_fingerprint),
                 ).fetchone()
             if required_fingerprint is not None and not approval:
                 return {
