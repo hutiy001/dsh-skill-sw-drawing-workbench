@@ -77,8 +77,9 @@ def build_repair_plan(quality_report, repair_context):
                     "rationale", "evidence_ref")
         for key in required:
             _require_text(candidate.get(key), "candidate." + key)
-        if candidate.get("issue_index") is None or isinstance(candidate.get("issue_index"), bool):
-            raise RepairPlanError("REPAIR_POLICY_INVALID", "candidate.issue_index must identify a G5 issue")
+        if (isinstance(candidate.get("issue_index"), bool)
+                or not isinstance(candidate.get("issue_index"), int)):
+            raise RepairPlanError("REPAIR_POLICY_INVALID", "candidate.issue_index must be an integer G5 issue index")
         if candidate["issue_index"] < 0 or candidate["issue_index"] >= len(quality_report.get("issues", [])):
             raise RepairPlanError("REPAIR_POLICY_INVALID", "candidate.issue_index is outside G5 issues")
         if candidate.get("independent_engineer_review") is not True:
