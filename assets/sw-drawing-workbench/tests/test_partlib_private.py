@@ -118,7 +118,7 @@ class LibraryTests(unittest.TestCase):
         self.a.rename(self.base / "offline")
         flags = ["--q", "gear", "--root-id", selected["root_id"],
                  "--rel-path", selected["rel_path"]]
-        self.assertEqual(json.loads(self.cli("search", *flags))["root"], str(self.b))
+        self.assertTrue(os.path.samefile(json.loads(self.cli("search", *flags))["root"], self.b))
         self.assertEqual(Path(json.loads(self.cli("fetch", *flags))["copied"]["dst"]).read_bytes(), b"B")
         self.cli("fetch", *flags, "--out", self.b / "new", rc=55)
         self.assertFalse((self.b / "new").exists())
@@ -149,5 +149,5 @@ class LibraryTests(unittest.TestCase):
         dest = self.base / "work"
         self.cli("fetch", "--q", "test", "--out", dest)
         result = json.loads(self.cli("scale", "--file", dest / "test.obj", "--target-dim", 4))
-        self.assertEqual(Path(result["out"]), dest / "test_scaled.obj")
+        self.assertTrue(os.path.samefile(result["out"], dest / "test_scaled.obj"))
         self.assertEqual(result["size_after_mm"][0], 4)
