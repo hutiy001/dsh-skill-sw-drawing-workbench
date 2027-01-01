@@ -15,6 +15,7 @@ from swwb_core.store import WorkbenchStore
 from swwb_core.projects import ProjectManager
 from swwb_core.revisions import RevisionManager
 from swwb_core.workflow_engine import WorkflowEngine, WorkflowError
+from swwb_core.workflow_dispatcher import WorkflowWorkerAdapter
 from swwb_core.assembly_repair import _fingerprint
 import solidworks_worker
 
@@ -116,6 +117,35 @@ class DynamicApprovalFixture(unittest.TestCase):
         self.assertEqual(approved["tasks"][1]["state"], "PENDING")
         claim = self.engine.claim_task(self.run["run_id"], "repair-worker", 300)
         self.assertEqual(claim["task_id"], "assembly.execute")
+
+    def test_dispatcher_passes_exact_runtime_approval_and_attempt_paths(self):
+        plan = self.complete_plan_task()
+        self.engine.approve_task(
+            self.run["run_id"], "assembly.execute", "independent-engineer",
+            "Reviewed target, bounds and baseline", "APPROVED",
+            plan["plan_fingerprint"], independent_engineer_review=True,
+        )
+        claim = self.engine.claim_task(self.run["run_id"], "repair-worker", 300)
+        class FakeSupervisor:
+            def __init__(self): self.request = None
+            def execute(self, request, timeout_seconds=None):
+                self.request = request
+                return {"transport_state": "COMPLETED", "outcome_unknown": False,
+                        "response": {"protocol_version": "1.0",
+                                     "message_type": "RESPONSE",
+                                     "request_id": request["request_id"],
+                                     "status": "SUCCEEDED", "result": {"execution_state": "NO_REPAIR_PROPOSALS"}}}
+        supervisor = FakeSupervisor()
+        adapter = WorkflowWorkerAdapter(self.store, self.engine, supervisor, "repair-worker")
+        adapter.execute_claimed_task(self.run["run_id"], claim)
+        payload = supervisor.request["payload"]
+        self.assertEqual(payload["expected_repair_plan_fingerprint"], plan["plan_fingerprint"])
+        self.assertEqual(payload["expected_repair_plan_artifact_sha256"], "sha256:plan-artifact")
+        self.assertEqual(payload["approval"]["plan_fingerprint"], plan["plan_fingerprint"])
+        self.assertTrue(payload["approval"]["independent_engineer"])
+        self.assertEqual(payload["approval"]["attempt_number"], 1)
+        self.assertIn("attempt-0001", payload["output_path"])
+        self.assertIn("attempt-0001", payload["post_quality_report_path"])
 
     def test_no_proposals_needs_no_approval_and_can_close_as_noop(self):
         plan = self.complete_plan_task([])
