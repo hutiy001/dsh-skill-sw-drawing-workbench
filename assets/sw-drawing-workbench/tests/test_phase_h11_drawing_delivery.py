@@ -1,5 +1,6 @@
 from __future__ import absolute_import
 import hashlib
+import json
 import os
 import sys
 import tempfile
@@ -11,6 +12,7 @@ if SCRIPTS not in sys.path:
 
 from swwb_core.drawing_plan import create_drawing_plan
 from swwb_core.drawing_delivery import DrawingDeliveryError, verify_drawing_delivery
+import solidworks_worker
 
 
 class DrawingDeliveryTests(unittest.TestCase):
@@ -106,6 +108,24 @@ class DrawingDeliveryTests(unittest.TestCase):
         with self.assertRaises(DrawingDeliveryError):
             verify_drawing_delivery(self.plan, self.manifest, [self.root])
 
+
+
+    def test_worker_persists_delivery_report_without_cad_host(self):
+        plan_path = os.path.join(self.root, "plan.json")
+        manifest_path = os.path.join(self.root, "manifest.json")
+        output_path = os.path.join(self.root, "review", "delivery-report.json")
+        for path, value in ((plan_path, self.plan), (manifest_path, self.manifest)):
+            with open(path, "w", encoding="utf-8") as stream:
+                json.dump(value, stream)
+        status, result, error = solidworks_worker._run_drawing_delivery_verification({
+            "allowed_roots": [self.root], "plan_path": plan_path,
+            "manifest_path": manifest_path, "output_path": output_path,
+        })
+        self.assertEqual(status, "SUCCEEDED")
+        self.assertIsNone(error)
+        self.assertFalse(result["cad_host_invoked"])
+        self.assertTrue(os.path.isfile(output_path))
+        self.assertEqual(result["report"]["status"], "PASS")
 
 if __name__ == "__main__":
     unittest.main()
