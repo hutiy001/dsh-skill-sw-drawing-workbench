@@ -10,6 +10,7 @@ from __future__ import absolute_import
 import copy
 import datetime
 import json
+import os
 import uuid
 
 from .protocol import stable_fingerprint
