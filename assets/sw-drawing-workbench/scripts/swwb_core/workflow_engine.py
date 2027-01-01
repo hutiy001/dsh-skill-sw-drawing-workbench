@@ -91,6 +91,19 @@ def _validate_plan(plan):
             _error("WORKFLOW_MUTATION_APPROVAL_REQUIRED",
                    "CAD-affecting or asset-registration tasks must require approval",
                    {"task_id": task_id, "kind": item["kind"]})
+        if item["kind"] == "EXECUTE_ASSEMBLY_REPAIR":
+            if item["approval_required"] is not False:
+                _error("WORKFLOW_DYNAMIC_REPAIR_APPROVAL_INVALID",
+                       "G6.3 repair execution uses runtime-plan approval, not static workflow approval",
+                       {"task_id": task_id})
+            if len(item.get("depends_on", [])) != 1:
+                _error("WORKFLOW_REPAIR_DEPENDENCY_INVALID",
+                       "G6.3 repair execution must depend on exactly one G6 plan task")
+            worker_request = item.get("worker_request")
+            if (not isinstance(worker_request, dict)
+                    or worker_request.get("operation") != "execute_assembly_repair"):
+                _error("WORKFLOW_REPAIR_HANDLER_INVALID",
+                       "G6.3 repair task must use the registered execute_assembly_repair operation")
         deps = item.get("depends_on", [])
         if not isinstance(deps, list) or any(not isinstance(x, str) for x in deps):
             _error("WORKFLOW_TASK_DEPENDENCIES_INVALID", "Task depends_on must be a list of IDs")
