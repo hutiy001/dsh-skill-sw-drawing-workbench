@@ -86,6 +86,7 @@ def build_repair_plan(quality_report, repair_context):
         if candidate.get("baseline_hash") != assembly_sha256:
             raise RepairPlanError("REPAIR_BASELINE_MISMATCH", "Candidate baseline hash does not match assembly")
         if action == "ADJUST_MATE_DISTANCE":
+            _require_text(candidate.get("configuration_name"), "candidate.configuration_name")
             bounds = candidate.get("bounds")
             if not isinstance(bounds, dict) or not all(isinstance(bounds.get(k), (int, float))
                                                        and not isinstance(bounds.get(k), bool)
