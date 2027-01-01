@@ -85,7 +85,15 @@ def build_repair_plan(quality_report, repair_context):
             raise RepairPlanError("REPAIR_REVIEW_REQUIRED", "Candidate must carry independent engineer review")
         if candidate.get("baseline_hash") != assembly_sha256:
             raise RepairPlanError("REPAIR_BASELINE_MISMATCH", "Candidate baseline hash does not match assembly")
+        issue_record = quality_report["issues"][candidate["issue_index"]]
+        candidate["issue_code"] = issue_record.get("code")
         if action == "ADJUST_MATE_DISTANCE":
+            if issue_record.get("code") != "MATE_FEATURE_ERROR":
+                raise RepairPlanError("REPAIR_ISSUE_ACTION_MISMATCH",
+                                      "Distance-mate adjustment must be tied to a G5 mate-feature error")
+            if issue_record.get("feature") and issue_record.get("feature") != candidate.get("target_feature"):
+                raise RepairPlanError("REPAIR_TARGET_ISSUE_MISMATCH",
+                                      "Target feature does not match the G5 mate-error feature")
             _require_text(candidate.get("configuration_name"), "candidate.configuration_name")
             bounds = candidate.get("bounds")
             if not isinstance(bounds, dict) or not all(isinstance(bounds.get(k), (int, float))
