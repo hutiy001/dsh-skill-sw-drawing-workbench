@@ -164,17 +164,24 @@ class SolidWorksRepairAdapterTests(unittest.TestCase):
     def _fixture(self, root):
         component_path = os.path.join(root, "part.SLDPRT")
         assembly_path = os.path.join(root, "copy.SLDASM")
+        source_path = os.path.join(root, "source.SLDASM")
         report_path = os.path.join(root, "post-quality.json")
         with open(component_path, "wb") as handle:
             handle.write(b"part")
         with open(assembly_path, "wb") as handle:
             handle.write(b"assembly")
+        with open(source_path, "wb") as handle:
+            handle.write(b"assembly")
+        import hashlib
+        with open(source_path, "rb") as handle:
+            source_hash = "sha256:" + hashlib.sha256(handle.read()).hexdigest()
         dimension = FakeDimension()
         doc = FakeDoc(assembly_path, dimension)
         native = FakeNative(doc, component_path)
         backend = SolidWorks2024RepairBackend(
-            [root], report_path, native_module=native,
-            quality_module=FakeQuality, windows_check=lambda: True,
+            [root], report_path, source_path, source_hash,
+            native_module=native, quality_module=FakeQuality,
+            windows_check=lambda: True,
         )
         return backend, assembly_path, report_path, doc, dimension
 
