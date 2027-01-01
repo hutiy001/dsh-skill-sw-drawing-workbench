@@ -77,7 +77,7 @@ class TypelibEncodingTests(unittest.TestCase):
             os.makedirs(gen)
             package = self._fake_comtypes(root)
             target = os.path.join(gen, "_83A33D31_bad.py")
-            original = b"# -*- coding: mbcs -*-\nVALUE = '\xff\xfe\xfa'\n"
+            original = b"# -*- coding: mbcs -*-\nVALUE = '\x81'\n"
             with open(target, "wb") as handle:
                 handle.write(original)
             with mock.patch.dict(sys.modules, {"comtypes": package}):
