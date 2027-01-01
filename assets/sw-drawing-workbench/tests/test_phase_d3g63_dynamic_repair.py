@@ -114,7 +114,9 @@ class DynamicApprovalFixture(unittest.TestCase):
             "Reviewed target, bounds, baseline and evidence", "APPROVED",
             plan["plan_fingerprint"], independent_engineer_review=True,
         )
-        self.assertEqual(approved["tasks"][1]["state"], "PENDING")
+        execute_task = next(item for item in approved["tasks"]
+                            if item["task_id"] == "assembly.execute")
+        self.assertEqual(execute_task["state"], "PENDING")
         claim = self.engine.claim_task(self.run["run_id"], "repair-worker", 300)
         self.assertEqual(claim["task_id"], "assembly.execute")
 
