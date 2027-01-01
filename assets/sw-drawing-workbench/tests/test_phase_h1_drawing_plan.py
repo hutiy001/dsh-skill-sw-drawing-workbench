@@ -56,8 +56,9 @@ class DrawingPlanTests(unittest.TestCase):
             create_drawing_plan(self.model, self.request, [self.temp.name])
 
     def test_rejects_path_escape(self):
-        with self.assertRaises(DrawingPlanError):
-            create_drawing_plan(self.model, self.request, [os.path.dirname(self.temp.name)])
+        with tempfile.TemporaryDirectory() as unrelated_root:
+            with self.assertRaises(DrawingPlanError):
+                create_drawing_plan(self.model, self.request, [unrelated_root])
 
     def test_rejects_missing_required_views(self):
         self.request["views"] = self.request["views"][:2]
