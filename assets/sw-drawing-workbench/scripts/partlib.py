@@ -167,6 +167,9 @@ def load_index():
     for entry in idx["entries"]:
         row = mapping[entry["root_id"]]
         entry["label"] = row.get("label", "")
+    # Earlier v2 scans used path order. Keep the original single-library tie order.
+    order = {key: i for i, key in enumerate(mapping)}
+    idx["entries"].sort(key=lambda r: (order[r["root_id"]], r["category"], r["ext"], r["name"]))
     return dict(root=next((r["path"] for r in mapping.values()), None),
                 paths={k: v["path"] for k, v in mapping.items()}, items=idx["entries"])
 
@@ -253,7 +256,7 @@ def cmd_rebuild(args):
                 item["sha256"] = digest(path)
             entries.append(item)
     order = {r["root_id"]: i for i, r in enumerate(sources)}
-    entries.sort(key=lambda r: (order[r["root_id"]], r["rel_path"]))
+    entries.sort(key=lambda r: (order[r["root_id"]], r["category"], r["ext"], r["name"]))
     if args.root or args.migrate:
         save_roots(sources)
     write_json(out, dict(schema_version=2, roots=[r["root_id"] for r in sources],
@@ -276,7 +279,7 @@ def do_search(items, q, cat=None, exts=None, limit=20):
         pool = [r for r in pool if qn_free(cat, r["category"])]
     if exts:
         allowed = {e.lstrip(".").lower() for e in exts}
-        pool = [r for r in pool if r["ext"] in allowed]
+        pool = [r for r in pool if r["ext"].lower() in allowed]
     if not qn:
         return pool[:limit]
     scored = []
@@ -297,9 +300,21 @@ def qn_free(needle, hay):
 
 # ---------------------------------------------------------------- 取用 ----
 
-def cmd_fetch(args):
+def selected_index(args):
     idx = load_index()
-    root = ensure_root(idx)
+    if args.root_id:
+        if args.root_id not in idx.get("paths", {}):
+            raise ValueError("Unknown root_id")
+        idx["root"] = idx["paths"][args.root_id]
+        idx["items"] = [r for r in idx["items"] if r["root_id"] == args.root_id]
+    if args.rel_path:
+        idx["items"] = [r for r in idx["items"] if r["rel_path"] == args.rel_path]
+    return idx
+
+
+def cmd_fetch(args):
+    idx = selected_index(args)
+    root = ensure_root({"root": idx["root"]} if args.root_id else idx)
     if root is None:
         return EXIT_ROOT_STALE
     hits = do_search(idx["items"], args.q, cat=args.cat,
@@ -310,12 +325,14 @@ def cmd_fetch(args):
                          ensure_ascii=False))
         return 1
     outdir = os.path.abspath(args.out)
+    if any(inside(outdir, x) for x in idx.get("paths", {"": root}).values()):
+        return EXIT_FILE_NOT_FOUND
     os.makedirs(outdir, exist_ok=True)
     copied = []
     for r in hits[:args.n]:
         base = idx["paths"][r["root_id"]] if "paths" in idx else root
         src = os.path.join(base, r["rel_path"])
-        if not inside(src, base) or any(inside(outdir, x) for x in idx.get("paths", {"": root}).values()):
+        if not inside(src, base):
             return EXIT_FILE_NOT_FOUND
         if not os.path.isfile(src):
             sys.stderr.write(
@@ -331,7 +348,10 @@ def cmd_fetch(args):
             return EXIT_FILE_NOT_FOUND
         if os.path.lexists(dst):
             stem, ext = os.path.splitext(dst)
-            dst = stem + "_" + r.get("root_id", "copy") + ext
+            number = 2
+            while os.path.lexists(dst):
+                dst = "%s_%d%s" % (stem, number, ext)
+                number += 1
         try:
             with open(src, "rb") as source, open(dst, "xb") as target:
                 shutil.copyfileobj(source, target)
@@ -340,7 +360,7 @@ def cmd_fetch(args):
         if expected and digest(dst) != expected:
             os.remove(dst)
             return EXIT_FILE_NOT_FOUND
-        copied.append({"src": src, "dst": dst, **r})
+        copied.append({**r, "src": src, "dst": dst})
         print(json.dumps({"ok": True, "copied": copied[-1]}, ensure_ascii=False))
     return 0
 
@@ -408,7 +428,7 @@ def geom_scale(path, factor, out_path, out_kind=None):
     if kind == "mesh":
         shape.apply_scale(factor)
         shape.export(out_path)
-        return "mesh" if os.path.splitext(out_path)[1].lower() == ".obj" else "step"
+        return "mesh"
     shape = shape.scale(factor)
     okind = out_kind or (kind if kind in ("step", "stl") else "step")
     _export(shape, okind, out_path)
@@ -594,9 +614,16 @@ def cmd_scale(args):
     suffix = ext if ext in (".obj", ".3mf") else ".step"
     if ext in SW_OK:
         suffix = ".SLDPRT"
-    out = os.path.abspath(args.out or (Path(src).stem + "_scaled" + suffix))
+    protected = [r["path"] for r in roots()] if config_path().exists() else []
+    if not protected and index_path().is_file():
+        legacy = read_json(index_path()).get("root")
+        if legacy:
+            protected.append(legacy)
+    # Preserve adjacent output for working copies. Never default to a library.
+    folder = os.getcwd() if any(inside(src, r) for r in protected) else os.path.dirname(src)
+    out = os.path.abspath(args.out or os.path.join(folder, Path(src).stem + "_scaled" + suffix))
     if (os.path.lexists(out) or not math.isfinite(args.target_dim) or args.target_dim <= 0
-            or (config_path().exists() and any(inside(out, r["path"]) for r in roots()))):
+            or any(inside(out, r) for r in protected)):
         sys.stderr.write("ERROR PARTLIB_SCALE_FAILED(54): use a fresh output outside the library and a positive dimension\n")
         return EXIT_SCALE_FAILED
 
@@ -705,8 +732,8 @@ def cmd_selftest(args):
 # ---------------------------------------------------------------- main ----
 
 def cmd_search(args):
-    idx = load_index()
-    root = ensure_root(idx)
+    idx = selected_index(args)
+    root = ensure_root({"root": idx["root"]} if args.root_id else idx)
     if root is None:
         print(json.dumps({"ok": False, "reason": "root_stale",
                           "root": idx.get("root")}, ensure_ascii=False))
@@ -756,10 +783,14 @@ def main():
     p.add_argument("--cat", default=None, help="限定分类")
     p.add_argument("--ext", default=None, help="限定格式，如 sldprt,step")
     p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--root-id")
+    p.add_argument("--rel-path")
     p.set_defaults(func=cmd_search)
 
     p = sub.add_parser("fetch", help="搜索并复制到运行目录")
     p.add_argument("--q", required=True)
+    p.add_argument("--root-id")
+    p.add_argument("--rel-path")
     p.add_argument("--cat", default=None)
     p.add_argument("--ext", default=None)
     p.add_argument("--check-hash", action="store_true")

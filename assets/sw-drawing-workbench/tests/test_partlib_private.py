@@ -1,5 +1,6 @@
 """Exercise CLI with isolated model libraries, including the override sidecar."""
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -108,3 +109,45 @@ class LibraryTests(unittest.TestCase):
         self.idx.write_text(json.dumps(data))
         self.cli("fetch", "--q", "gear", rc=55)
         self.assertEqual(src.read_bytes(), b"orig")
+
+    def test_exact_fetch_with_duplicate_names_and_one_offline_library(self):
+        for folder in [self.a, self.b]:
+            (folder / "gear.step").write_bytes(folder.name.encode())
+        self.cli("scan", "--root", self.a, "--root", self.b)
+        selected = json.loads(self.cli("search", "--q", "gear"))["hits"][1]
+        self.a.rename(self.base / "offline")
+        flags = ["--q", "gear", "--root-id", selected["root_id"],
+                 "--rel-path", selected["rel_path"]]
+        self.assertEqual(json.loads(self.cli("search", *flags))["root"], str(self.b))
+        self.assertEqual(Path(json.loads(self.cli("fetch", *flags))["copied"]["dst"]).read_bytes(), b"B")
+        self.cli("fetch", *flags, "--out", self.b / "new", rc=55)
+        self.assertFalse((self.b / "new").exists())
+
+    def test_repeated_fetch_never_overwrites_edits(self):
+        original = self.a / "sample.sldprt"
+        original.write_bytes(b"unchanged")
+        self.cli("scan", "--root", self.a)
+        for _ in range(4):
+            copy = Path(json.loads(self.cli("fetch", "--q", "sample"))["copied"]["dst"])
+            self.assertEqual(copy.read_bytes(), b"unchanged")
+            copy.write_bytes(b"edited")
+        self.assertEqual(len(list(self.base.glob("sample*.sldprt"))), 4)
+        self.assertEqual(original.read_bytes(), b"unchanged")
+
+    def test_v1_uppercase_extension_and_library_guard(self):
+        (self.a / "gear.STEP").write_bytes(b"sample")
+        row = dict(name="gear", category="parts", size_kb=1, ext="STEP", rel_path="gear.STEP")
+        self.idx.write_text(json.dumps(dict(root=str(self.a), items=[row])))
+        self.assertEqual(json.loads(self.cli("search", "--ext", "step"))["count"], 1)
+        self.cli("scale", "--file", self.a / "gear.STEP", "--target-dim", 2,
+                 "--out", self.a / "scaled.step", rc=54)
+
+    @unittest.skipUnless(importlib.util.find_spec("trimesh"), "mesh dependency")
+    def test_default_scale_adjacent_to_workspace_copy(self):
+        (self.a / "test.obj").write_text("v 0 0 0\nv 2 0 0\nv 0 1 0\nf 1 2 3\n")
+        self.cli("scan", "--root", self.a)
+        dest = self.base / "work"
+        self.cli("fetch", "--q", "test", "--out", dest)
+        result = json.loads(self.cli("scale", "--file", dest / "test.obj", "--target-dim", 4))
+        self.assertEqual(Path(result["out"]), dest / "test_scaled.obj")
+        self.assertEqual(result["size_after_mm"][0], 4)
