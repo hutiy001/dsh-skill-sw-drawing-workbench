@@ -115,6 +115,12 @@ metadata:
 - 配合特征错误读取 `IFeature.GetErrorCode2()`；无法读取不得默认为无错误。质量报告必须区分 PASS/WARN/FAIL 与 worker 执行失败。
 - 质量任务只读取已保存 SLDASM，写入新的 `review/assembly_quality.json`，绝不覆盖既有报告、绝不自动修复配合或移动零件。
 - D3-G5 详细设计见 `docs/architecture/V2.1-phase-D3G5-assembly-quality-engine.md`。
+- D3-G6 只消费 G5 的原始质量报告与装配体基线 Hash，先生成证据绑定的 repair plan；规划任务不修改 CAD，不得把计划生成成功当成修复成功。
+- 确认干涉不得直接推断应移动哪个零件；欠约束/未知状态不得自动增加配合；过约束不得仅凭状态自动抑制某个 Mate；所有无法唯一确定安全修改的情况进入人工复核。
+- 候选动作必须绑定 G5 issue index、精确目标特征、expected current、proposed value、工程依据、证据引用、装配体基线 Hash 和独立工程师审查；距离修改必须有显式 min/max 工程边界。
+- 当前 G6 仅接受 ADJUST_MATE_DISTANCE 与 SUPPRESS_REDUNDANT_MATE 两类提案词汇；它们不代表原生 SW 执行器已完成。缺少经过真机验证的 NativeRepairBackend 时必须返回 SOLIDWORKS_REPAIR_BACKEND_UNAVAILABLE，禁止模拟执行或静默降级。
+- 未来执行必须要求审批精确绑定 repair plan fingerprint，并在唯一新路径的 copy-on-write 副本上操作；源 SLDASM Hash 前后必须一致，修改后必须重新运行完整 G5，只有 PASS 才能接受。任何失败均删除派生副本并保留源文件。
+- G6 详细设计见 `docs/architecture/V2.1-phase-D3G6-assembly-diagnosis-auto-repair.md`。
 
 
 - G3 支持实体数量、体积范围、X/Y/Z 包围盒范围、面数量及必需特征树名称检查。验收规则来自已批准设计输入，不得根据生成结果反向臆造。
