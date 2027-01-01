@@ -571,10 +571,15 @@ class WorkflowEngine(object):
                     if required_fingerprint is None and task["kind"] == "EXECUTE_ASSEMBLY_REPAIR":
                         approval = None
                     else:
-                        approval = self.store.connection.execute(
+                        approval_sql = (
                             "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
-                            "AND attempt_number=? AND decision='APPROVED' "
-                            "AND plan_fingerprint=? ORDER BY created_at DESC LIMIT 1",
+                            "AND attempt_number=? AND decision='APPROVED' AND plan_fingerprint=? "
+                        )
+                        if task["kind"] == "EXECUTE_ASSEMBLY_REPAIR":
+                            approval_sql += "AND independent_engineer_review=1 "
+                        approval_sql += "ORDER BY created_at DESC LIMIT 1"
+                        approval = self.store.connection.execute(
+                            approval_sql,
                             (run_id, task["task_id"], attempt_number, required_fingerprint),
                         ).fetchone()
                         if not approval:
