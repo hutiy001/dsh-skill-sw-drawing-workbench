@@ -71,17 +71,19 @@ class TypelibEncodingTests(unittest.TestCase):
             with open(untouched, "rb") as handle:
                 self.assertEqual(handle.read(), original)
 
-    def test_invalid_bytes_fail_closed_without_mutating_source(self):
+    def test_decode_failure_fails_closed_without_mutating_source(self):
         with tempfile.TemporaryDirectory() as root:
             gen = os.path.join(root, "gen")
             os.makedirs(gen)
             package = self._fake_comtypes(root)
             target = os.path.join(gen, "_83A33D31_bad.py")
-            original = b"# -*- coding: mbcs -*-\nVALUE = '\x81'\n"
+            original = b"# -*- coding: mbcs -*-\nVALUE = 'untouched'\n"
             with open(target, "wb") as handle:
                 handle.write(original)
-            with mock.patch.dict(sys.modules, {"comtypes": package}):
-                with self.assertRaises(RuntimeError):
+            with mock.patch.dict(sys.modules, {"comtypes": package}), \
+                 mock.patch.object(sw_native, "_decode_typelib_source",
+                                   side_effect=UnicodeError("forced undecodable source")):
+                with self.assertRaises(UnicodeError):
                     sw_native._repair_typelib_encoding()
             with open(target, "rb") as handle:
                 self.assertEqual(handle.read(), original)
