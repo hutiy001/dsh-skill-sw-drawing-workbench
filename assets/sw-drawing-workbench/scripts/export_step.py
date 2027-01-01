@@ -120,17 +120,7 @@ def read_step_stats(path: str) -> dict:
 
 
 def save_routes(doc, path: str):
-    """多条导出路线依次尝试，只看文件是否真的出现且指纹变了。"""
     import sw_native as N
-
-    if not os.path.isfile(path):
-        sig_before = None
-    else:
-        sig_before = N._file_sig(path)
-    ok, note = N._park_existing(path)
-    if not ok:
-        return False, "无法挪开旧文件：%s" % note
-
     ext = None
     try:
         ext = doc.Extension
@@ -144,20 +134,8 @@ def save_routes(doc, path: str):
     routes.append(("doc.SaveAs3",
                    lambda: doc.SaveAs3(path, SAVE_AS_CURRENT_VERSION,
                                        SAVE_AS_OPTIONS_SILENT)))
-    routes.append(("N.save_as", lambda: N.save_as(doc, path)))
-    tried = []
-    for name, fn in routes:
-        try:
-            fn()
-        except Exception as exc:
-            tried.append("%s:EXC %s" % (name, str(exc)[:60]))
-            continue
-        sig = N._file_sig(path)
-        if sig is not None and sig != sig_before:
-            tried.append("%s:HIT" % name)
-            return True, "|".join(tried)
-        tried.append("%s:no-file" % name)
-    return False, "|".join(tried)
+    ok = N.checked_save(path, routes)
+    return ok, "checked Extension.SaveAs/SaveAs3"
 
 
 def export_parts(sw, doc, out_dir, log_lines=None) -> list:
@@ -168,7 +146,6 @@ def export_parts(sw, doc, out_dir, log_lines=None) -> list:
     """
     import sw_native as N
     SW = N.load_typelib()
-    sw = None
     os.makedirs(out_dir, exist_ok=True)
     asm = doc.QueryInterface(SW.IAssemblyDoc)
     done, failed = [], []
@@ -200,8 +177,7 @@ def export_parts(sw, doc, out_dir, log_lines=None) -> list:
                 failed.append((nm, "拿不到零件文档"))
                 continue
             try:
-                res = sw.OpenDoc6(os.path.normpath(p), 1, 0, "", 0, 0)
-                sub = res[-1] if isinstance(res, (tuple, list)) else res
+                sub = N.open_checked(sw, p, 1, log)
             except Exception as exc:
                 sub = None
                 failed.append((nm, "OpenDoc6: %s" % str(exc)[:60]))
@@ -209,6 +185,8 @@ def export_parts(sw, doc, out_dir, log_lines=None) -> list:
             failed.append((nm, "打不开零件"))
             continue
         dst = os.path.join(out_dir, "%s.STEP" % nm)
+        N.guard_output(sw, dst)
+        N.require_active(sw, sub)
         ok, _ = save_routes(sub, dst)
         (done if ok else failed).append((nm, dst if ok else "SaveAs 未落盘"))
         if log_lines is not None:
@@ -243,30 +221,25 @@ def run(asm_path, name, out_dir, also_native=False, report=None,
         log("FATAL STEP_COM_MISSING 连不上 SW：%s" % exc)
         return EXIT_COM_MISSING, {"ok": False, "error": "STEP_COM_MISSING"}
 
+    previous = sw.IActiveDoc2
     try:
-        res = sw.OpenDoc6(asm_path, SW_DOC_ASSEMBLY, 1, "", 0, 0)
-    except Exception as exc:
-        log("FATAL STEP_OPEN_FAILED OpenDoc6: %s" % exc)
-        return EXIT_OPEN_FAILED, {"ok": False, "error": "STEP_OPEN_FAILED"}
-    # ★ 不能只信 sw.IActiveDoc2：会话里若还残留上一轮打开的零件，
-    #   打开装配体后活动文档仍是那个零件（真机实测：返回 脚垫.SLDPRT）。
-    #   OpenDoc6 在 comtypes 下返回 [errors, warnings, IModelDoc2]。
-    doc = None
-    if isinstance(res, (list, tuple)):
-        for x in res:
-            if hasattr(x, "GetType"):
-                doc = x
-                break
-    if doc is None:
-        doc = sw.IActiveDoc2
-    try:
-        N.activate_doc(sw, N.doc_title(doc))
-    except Exception:
-        pass
-    if doc is None or doc.GetType() != SW_DOC_ASSEMBLY:
-        log("FATAL STEP_OPEN_FAILED 打开后不是装配体")
-        return EXIT_OPEN_FAILED, {"ok": False, "error": "STEP_OPEN_FAILED"}
-    N.activate_doc(sw, N.doc_title(doc))
+        try:
+            snapshot = N.documents(sw)
+            doc = N.open_checked(sw, asm_path, SW_DOC_ASSEMBLY, log)
+            N.require_active(sw, doc)
+            if any(N.same_doc(doc, d) for d in snapshot) and (also_native or doc.GetSaveFlag()):
+                raise RuntimeError("Cannot export dirty or rename pre-existing assembly")
+        except Exception as exc:
+            log("FATAL STEP_OPEN_FAILED %s" % exc)
+            return EXIT_OPEN_FAILED, {"ok": False, "error": "STEP_OPEN_FAILED"}
+        return _export(sw, doc, asm_path, name, out_dir, also_native, report, parts_dir)
+    finally:
+        if previous and not N.same_doc(previous, sw.IActiveDoc2):
+            N.require_active(sw, previous)
+
+
+def _export(sw, doc, asm_path, name, out_dir, also_native, report, parts_dir):
+    import sw_native as N
     SW = N.load_typelib()
     ncomp = len(N.components(doc.QueryInterface(SW.IAssemblyDoc), doc=doc))
     log("ASM_OPEN comps=%d title=%s" % (ncomp, N.doc_title(doc)))
@@ -274,23 +247,26 @@ def run(asm_path, name, out_dir, also_native=False, report=None,
         log("FATAL STEP_INVALID 装配体里没有组件")
         return EXIT_INVALID, {"ok": False, "error": "STEP_NO_COMPONENT"}
 
-    # STEP 版本：AP203 是 SW 默认，但它是「配置控制设计」，不带外观/图层，
-    # 且是各 CAD 里最保守的一档。AP214 是工业交换的默认档（保留零件名与外观）。
-    # swUserPreferenceIntegerValue_e.swStepAP = 75（本机实测：枚举表里只有
-    # id=75 的当前值是 203/214，写入 214 后回读确认）。
-    ap_note = ""
+    before = sw.GetUserPreferenceIntegerValue(SW_STEP_AP)
     try:
-        before = sw.GetUserPreferenceIntegerValue(SW_STEP_AP)
         if before != STEP_AP_TARGET:
             sw.SetUserPreferenceIntegerValue(SW_STEP_AP, STEP_AP_TARGET)
-        after = sw.GetUserPreferenceIntegerValue(SW_STEP_AP)
-        ap_note = "swStepAP %s->%s" % (before, after)
-    except Exception as exc:
-        ap_note = "swStepAP 设置失败（沿用 SW 默认）：%s" % str(exc)[:60]
-    log("STEP_AP %s" % ap_note)
+        if sw.GetUserPreferenceIntegerValue(SW_STEP_AP) != STEP_AP_TARGET:
+            raise RuntimeError("Cannot set AP214")
+        N.require_active(sw, doc)
+        return _write(sw, doc, asm_path, name, out_dir, also_native, report, parts_dir, ncomp)
+    finally:
+        if before != STEP_AP_TARGET:
+            sw.SetUserPreferenceIntegerValue(SW_STEP_AP, before)
+            if sw.GetUserPreferenceIntegerValue(SW_STEP_AP) != before:
+                raise RuntimeError("Cannot restore STEP preference")
 
+
+def _write(sw, doc, asm_path, name, out_dir, also_native, report, parts_dir, ncomp):
+    import sw_native as N
     os.makedirs(out_dir, exist_ok=True)
     step_path = os.path.join(out_dir, "%s.STEP" % name)
+    N.guard_output(sw, step_path)
     ok, detail = save_routes(doc, step_path)
     log("STEP_SAVE %s path=%s routes=%s" % ("OK" if ok else "FAILED",
                                             step_path, detail))
@@ -309,6 +285,7 @@ def run(asm_path, name, out_dir, also_native=False, report=None,
 
     if also_native:
         native = os.path.join(out_dir, "%s.SLDASM" % name)
+        N.guard_output(sw, native, doc)
         ok2 = N.save_as(doc, native)
         res["native_path"] = native if ok2 else None
         log("NATIVE_SAVE %s path=%s" % ("OK" if ok2 else "FAILED", native))
@@ -320,8 +297,14 @@ def run(asm_path, name, out_dir, also_native=False, report=None,
         log("PARTS_STEP ok=%d failed=%d dir=%s" % (len(done), len(failed),
                                                    parts_dir))
 
-    if not st.get("iso_header"):
+    if also_native and not ok2:
+        res["error"] = "NATIVE_SAVE_FAILED"
+    elif parts_dir and failed:
+        res["error"] = "PART_EXPORT_FAILED"
+    elif not st.get("iso_header"):
         res["error"] = "STEP_NOT_ISO"
+    elif st.get("step_ap") != "AP214":
+        res["error"] = "STEP_AP_MISMATCH"
     elif st.get("n_occurrence", 0) <= 0:
         res["error"] = "STEP_FLATTENED"
     else:

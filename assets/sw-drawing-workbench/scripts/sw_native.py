@@ -364,7 +364,7 @@ def _repair_typelib_encoding():
                     pass
     return repaired
 
-def running_sldworks_pids() -> list:
+def running_sldworks_pids(strict=False) -> list:
     """返回当前正在运行的 SLDWORKS.exe 进程 PID 列表（best-effort，失败返回 []）。
 
     仅用系统自带的 tasklist，不依赖 psutil/pywin32，避免给 COM 连接增加新依赖。
@@ -374,6 +374,8 @@ def running_sldworks_pids() -> list:
             ["tasklist", "/FI", "IMAGENAME eq SLDWORKS.exe", "/FO", "CSV", "/NH"],
             stderr=subprocess.DEVNULL, text=True, errors="replace")
     except Exception:
+        if strict:
+            raise
         return []
     pids = []
     for line in out.splitlines():
@@ -390,31 +392,8 @@ def running_sldworks_pids() -> list:
     return sorted(pids)
 
 
-def connect(visible=None):
-    """连 SW：优先复用已在跑的实例，没有就拉起一个。返回 (sw, "attach"|"create")。
-
-    ★ 前台模式（v1.21.1，2026-11-05 回调）：
-      默认 **visible**，即 SW 在桌面上跑，用户能看见建模全过程。
-      （v1.21.0 曾把默认改成后台隐藏，因用户明确要求「我要看到」而回调。）
-
-    三种控制方式（优先级从高到低）：
-      1. 显式传参 connect(visible=True/False)
-      2. 环境变量 SW_VISIBLE=1 强制显示 / =0 强制隐藏
-      3. 默认 → 显示（前台）
-
-    为什么默认前台：用户要在桌面上看 SW 画槽孔/装配的过程。后台模式虽然
-    不抢焦点，但用户看不到进度，无法在出错时第一时间发现。需要静默批处理时
-    显式设 SW_VISIBLE=0 或传 connect(visible=False) 即可。
-
-    注意：attach 到**已在前台**的实例时不会去隐藏它——那是用户的窗口，
-    藏起来反而像程序崩了。只有 create 出来的才按参数设可见性。
-
-    ★ COM 方式（Dispatch/CreateObject）拉起的 SW 不进 ROT（api_quirks §21），
-      此时 GetActiveObject 失败，但软件是单实例的，CreateObject 会连回已有进程。
-      因此连接方式要看**调用前有没有已在运行的 SLDWORKS.exe**：有进程且
-      CreateObject 返回了同一个/仍存在的进程 → "attach"（未新起实例）；
-      此前无进程 → "create"。GetActiveObject 成功永远算 "attach"。
-    """
+def connect(visible=None, target_pid=None):
+    """Bind only SW2024. Never infer ownership from unrelated processes."""
     import comtypes.client
     SW = load_typelib()
     if visible is None:
@@ -423,17 +402,33 @@ def connect(visible=None):
             visible = True          # v1.21.1：默认可见（前台），用户要看建模过程
         else:
             visible = env.strip().lower() in ("1", "true", "yes", "on")
-    pids_before = running_sldworks_pids()
+    before = running_sldworks_pids(strict=True)
+    if target_pid is None and len(before) > 1:
+        raise RuntimeError("Multiple SW sessions; specify target_pid")
     try:
         sw = comtypes.client.GetActiveObject("SldWorks.Application",
                                              interface=SW.ISldWorks)
         how = "attach"
-    except Exception:
-        sw = comtypes.client.CreateObject("SldWorks.Application",
+    except OSError as exc:
+        # Busy/disconnected servers must not trigger a second activation.
+        code = getattr(exc, "hresult", None) or getattr(exc, "winerror", None)
+        if code != -2147221021:
+            raise
+        if target_pid is not None:
+            raise RuntimeError("Requested SW session unavailable") from exc
+        sw = comtypes.client.CreateObject("SldWorks.Application.32",
                                           interface=SW.ISldWorks)
-        pids_after = running_sldworks_pids()
-        reused = bool(pids_before) and bool(set(pids_before) & set(pids_after))
-        how = "attach" if reused else "create"
+        how = "create"
+    pid = int(sw.GetProcessID())
+    if pid <= 0 or str(sw.RevisionNumber()).split(".")[0] != "32":
+        raise RuntimeError("Expected a live SW2024 session")
+    if target_pid is not None and pid != int(target_pid):
+        raise RuntimeError("SW PID mismatch")
+    if how == "create":
+        if pid not in running_sldworks_pids():
+            raise RuntimeError("Cannot confirm SW PID")
+        if pid in before:
+            how = "attach"
     if how == "create":
         try:
             sw.Visible = bool(visible)
@@ -493,43 +488,139 @@ def new_assembly(sw, template: str | None = None):
     if not tmpl or not os.path.isfile(tmpl):
         raise RuntimeError("装配体模板不存在：%r" % tmpl)
 
-    try:
-        sw.INewDocument(tmpl, 0, 0, 0)
-    except Exception:
-        pass
-
-    doc = None
-    try:
-        doc = sw.IActiveDoc2
-    except Exception:
-        doc = None
-    if doc is None:
-        raise RuntimeError("新建装配体后拿不到 IActiveDoc2")
-
-    try:
-        dtype = doc.GetType()
-    except Exception:
-        dtype = -1
-    if dtype != SW_DOC_ASSEMBLY:
-        raise RuntimeError("新建的文档不是装配体（GetType=%s）" % dtype)
-
-    activate_doc(sw, doc_title(doc))
+    before = documents(sw)
+    created = sw.INewDocument(tmpl, 0, 0, 0)
+    doc = sw.IActiveDoc2
+    if (not doc or doc.GetType() != SW_DOC_ASSEMBLY or doc.GetPathName()
+            or not doc_title(doc) or any(same_doc(doc, old) for old in before)):
+        raise RuntimeError("No new unsaved assembly")
+    if created and not same_doc(created, doc):
+        raise RuntimeError("New document differs from active document")
+    added = [d for d in documents(sw)
+             if not any(same_doc(d, old) for old in before)]
+    if len(added) != 1 or not same_doc(added[0], doc):
+        raise RuntimeError("Ambiguous new assembly")
+    require_active(sw, doc)
     asm = doc.QueryInterface(SW.IAssemblyDoc)
     return doc, asm
 
 
-def preload_part(sw, path: str):
-    """先在会话里打开零件。
+def dispatch_2024():
+    """Late-bound adapter for STEP import and part-library operations."""
+    import win32com.client
+    if len(running_sldworks_pids(strict=True)) > 1:
+        raise RuntimeError("Ambiguous SW session")
+    sw = win32com.client.Dispatch("SldWorks.Application.32")
+    if (not str(sw.RevisionNumber).startswith("32.")
+            or int(sw.GetProcessID) not in running_sldworks_pids(strict=True)):
+        raise RuntimeError("Invalid SW2024 session")
+    return sw
 
-    ★ 不是优化，是必需：零件未打开时 `AddComponent5` 返回 None 且什么都不发生。
-    """
-    path = os.path.normpath(str(path))
+
+def dispatch_snapshot(sw):
+    docs = tuple(sw.GetDocuments or ())
+    if len(docs) != sw.GetDocumentCount:
+        raise RuntimeError("Incomplete dispatch snapshot")
+    return docs
+
+
+def dispatch_identity(doc):
+    import pythoncom
+    return doc._oleobj_.QueryInterface(pythoncom.IID_IUnknown)
+
+
+def dispatch_owned(sw, doc, before):
+    if doc is None:
+        return False
+    key = dispatch_identity(doc)
+    if any(dispatch_identity(d) == key for d in before):
+        return False
+    title = doc.GetTitle
+    matches = [d for d in dispatch_snapshot(sw) if d.GetTitle == title]
+    return bool(title and len(matches) == 1 and dispatch_identity(matches[0]) == key)
+
+
+def dispatch_close(sw, doc, before):
+    if not dispatch_owned(sw, doc, before):
+        raise RuntimeError("Refusing to close unowned SW document")
+    sw.CloseDoc(doc.GetTitle)
+
+
+def same_doc(a, b):
+    if not a or not b:
+        return False
+    if a is b:
+        return True
+    import comtypes
+    return a.QueryInterface(comtypes.IUnknown) == b.QueryInterface(comtypes.IUnknown)
+
+
+def documents(sw):
+    count = sw.GetDocumentCount()
+    if not isinstance(count, int) or count < 0:
+        raise RuntimeError("Missing SW document count")
+    result = []
+    doc = sw.IGetFirstDocument2() if count else None
+    while doc:
+        if len(result) >= count:
+            raise RuntimeError("Unstable SW document list")
+        result.append(doc)
+        doc = doc.IGetNext()
+    if count != len(result) or sw.GetDocumentCount() != count:
+        raise RuntimeError("Incomplete SW document list")
+    return result
+
+
+def path_key(path):
+    return os.path.normcase(os.path.realpath(path)) if path else ""
+
+
+def require_active(sw, doc):
+    title = doc_title(doc)
+    if not title or not activate_doc(sw, title) or not same_doc(sw.IActiveDoc2, doc):
+        raise RuntimeError("Active document mismatch")
+
+
+def guard_output(sw, path, owner=None):
+    for other in documents(sw):
+        if path_key(other.GetPathName()) == path_key(path) and not same_doc(other, owner):
+            raise RuntimeError("Output already open in SolidWorks")
+
+
+def close_owned(sw, doc, path, before):
+    """Close by title only after confirming the exact live object and its path."""
+    title = doc_title(doc)
+    if (not title or not path or path_key(doc.GetPathName()) != path_key(path)
+            or any(same_doc(doc, old) for old in before)):
+        raise RuntimeError("Refusing to close an unowned document")
+    matches = [d for d in documents(sw) if doc_title(d).casefold() == title.casefold()]
+    if len(matches) != 1 or not same_doc(matches[0], doc):
+        raise RuntimeError("Ambiguous close target")
+    sw.CloseDoc(title)
+    guard_output(sw, path)
+
+
+def open_checked(sw, path, kind, log=None):
+    path = os.path.abspath(path)
+    result = sw.OpenDoc6(path, kind, 1, "", 0, 0)
+    if not isinstance(result, (tuple, list)) or len(result) != 3:
+        raise RuntimeError("Invalid OpenDoc6 response")
+    errors, warnings, doc = result
+    if warnings and log:
+        log("OpenDoc6 warnings=%s" % warnings)
+    if (errors or not doc or doc.GetType() != kind
+            or path_key(doc.GetPathName()) != path_key(path)):
+        raise RuntimeError("OpenDoc6 identity/error check failed: %s/%s" %
+                           (errors, warnings))
+    return doc
+
+
+def preload_part(sw, path: str):
     try:
-        res = sw.OpenDoc6(path, 1, 0, "", 0, 0)  # 1 = swDocPART
+        open_checked(sw, path, 1)
+        return True, ""
     except Exception as exc:
-        return False, "OpenDoc6 异常：%s" % exc
-    doc = res[-1] if isinstance(res, tuple) else res
-    return doc is not None, "" if doc is not None else "OpenDoc6 拿不到文档"
+        return False, str(exc)
 
 
 def activate_doc(sw, title: str) -> bool:
@@ -743,7 +834,6 @@ def add_component(sw, asm, doc, path: str, config: str = "", log=None, label="")
     import time
     path = os.path.normpath(str(path))      # on Windows: / → \
     cfg = config or ""
-    title = doc_title(doc)
 
     def _try():
         try:
@@ -751,7 +841,7 @@ def add_component(sw, asm, doc, path: str, config: str = "", log=None, label="")
         except Exception:
             return None
 
-    activate_doc(sw, title)
+    require_active(sw, doc)
     comp = _try()
     if comp is not None:
         return comp, "direct"
@@ -759,14 +849,17 @@ def add_component(sw, asm, doc, path: str, config: str = "", log=None, label="")
     ok, why = preload_part(sw, path)
     if log:
         log("COMPONENT_PRELOAD: %s ok=%s %s" % (label or path, ok, why))
-    activate_doc(sw, title)
+    require_active(sw, doc)
 
+    if not ok:
+        return None, "failed"
     for i in range(5):
+        require_active(sw, doc)
         comp = _try()
         if comp is not None:
             return comp, "preload"
-        activate_doc(sw, title)
         time.sleep(0.7)
+    require_active(sw, doc)
 
     try:
         comp = asm.AddComponent4(path, cfg, 0.0, 0.0, 0.0)
@@ -1389,43 +1482,49 @@ def _park_existing(path):
         return False, "无法挪开旧文件：%s" % exc
 
 
-def save_as(doc, path: str) -> bool:
-    """保存到 path，用**文件指纹变化**判定是否真的落地。
-
-    三条硬约束（都是真机实测，改之前先读 references/chapter api_quirks §23）：
-      1. 目标已存在 → 必须先挪开，否则 SaveAs 静默失败；
-      2. 文档当前路径 == 目标路径时，`Save3` 也救不了，只能 SaveAs 到已清空的路径；
-      3. 不信任何返回值/脏标记，只信 `(size, mtime_ns)` 变了。
-    """
-    d = os.path.dirname(path)
-    if d:
-        os.makedirs(d, exist_ok=True)
-
-    if not os.path.isfile(path):
-        sig_before = None
-    else:
-        sig_before = _file_sig(path)
-
-    ok, note = _park_existing(path)
-    if not ok:
+def checked_save(path, routes):
+    """Try alternative APIs only when no output was written. Roll back failures."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    import uuid
+    backup = path + "." + uuid.uuid4().hex + ".prev" if os.path.isfile(path) else None
+    if backup:
+        os.replace(path, backup)
+    success = False
+    try:
+        for name, call in routes:
+            try:
+                ret = call()
+            except Exception:
+                if os.path.exists(path):
+                    return False
+                continue
+            if name == "Extension.SaveAs":
+                valid = (isinstance(ret, (list, tuple)) and len(ret) == 3
+                         and ret[0] == 0 and bool(ret[2]))
+            else:
+                valid = type(ret) is int and ret == 0
+            sig = _file_sig(path)
+            if sig:
+                success = valid and sig[0] > 0
+                return success
         return False
+    finally:
+        if not success:
+            if backup:
+                os.replace(backup, path)
+            elif os.path.isfile(path):
+                os.remove(path)
+        elif backup and not os.path.exists(path + ".prev"):
+            os.replace(backup, path + ".prev")
 
-    routes = (
+
+def save_as(doc, path: str) -> bool:
+    # Save3 has no target path and could write back into the source document.
+    return checked_save(path, [
         ("SaveAs3", lambda: doc.SaveAs3(path, SAVE_AS_CURRENT_VERSION,
                                         SAVE_AS_OPTIONS_SILENT)),
-        ("SaveAs2", lambda: doc.SaveAs2(path, SAVE_AS_CURRENT_VERSION,
-                                        SAVE_AS_OPTIONS_SILENT, 0)),
-        ("Save3", lambda: doc.Save3(SAVE_AS_OPTIONS_SILENT, 0, 0)),
-    )
-    for _name, fn in routes:
-        try:
-            fn()
-        except Exception:
-            continue
-        sig = _file_sig(path)
-        if sig is not None and sig != sig_before:
-            return True
-    return False
+        ("SaveAs2", lambda: doc.SaveAs2(path, SAVE_AS_CURRENT_VERSION, False, True)),
+    ])
 
 
 def rebuild(doc):
@@ -1686,7 +1785,8 @@ def selftest() -> int:
         def ActivateDoc3(self, *a):
             return True
 
-    comp, route = add_component(_FakeSW(), _FakeAsm(), _DocStub("asm"),
+    fake_sw = _FakeSW()
+    comp, route = add_component(fake_sw, _FakeAsm(), fake_sw.IActiveDoc2,
                                 "C:/cad/source/曲柄.SLDPRT")
     check_bool("正斜杠被归一", bool(seen) and "\\" in seen[0] and "/" not in seen[0],
                "path=%r" % (seen[0] if seen else None))

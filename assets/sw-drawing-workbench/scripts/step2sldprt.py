@@ -49,7 +49,8 @@ except ImportError:
 def connect(visible=True):
     """连 SolidWorks。连不上要给出可执行指引，而不是抛 COM 异常。"""
     try:
-        sw = win32com.client.Dispatch("SldWorks.Application")
+        import sw_native as N
+        sw = N.dispatch_2024()
     except Exception as exc:
         sys.stderr.write(
             "ERROR SW_HOST_NOT_FOUND: 无法创建 SldWorks.Application（%s）\n"
@@ -57,7 +58,8 @@ def connect(visible=True):
             "  也可用 `python scripts/sw_native.py --probe` 复核宿主探测结果。\n" % exc)
         sys.exit(EXIT_HOST_NOT_FOUND)
     try:
-        sw.Visible = visible
+        if visible:
+            sw.Visible = True
     except Exception:
         pass
     return sw
@@ -84,17 +86,15 @@ def convert_one(sw, src, dst, material=None):
     if not os.path.isfile(src):
         rec.update(ok=False, error="STEP 不存在")
         return rec
-    if os.path.isfile(dst):
-        try:
-            os.remove(dst)
-        except Exception as exc:
-            rec.update(ok=False, error="无法覆盖旧文件: %s" % exc)
-            return rec
-
+    import sw_native as N
+    before = N.dispatch_snapshot(sw)
+    if any(N.path_key(d.GetPathName) == N.path_key(dst) for d in before):
+        rec.update(ok=False, error="Output already open")
+        return rec
     t = time.time()
     loaded = sw.LoadFile2(src, "r")
     doc = sw.ActiveDoc
-    if not loaded or doc is None:
+    if not loaded or not N.dispatch_owned(sw, doc, before):
         rec.update(ok=False, error="LoadFile2 失败 loaded=%s doc=%s" % (loaded, doc))
         return rec
 
@@ -106,15 +106,15 @@ def convert_one(sw, src, dst, material=None):
         except Exception as exc:
             rec["material_error"] = "%s: %s" % (type(exc).__name__, exc)
 
-    ret = doc.SaveAs3(dst, 0, 1)      # 1 = swSaveAsOptions_Silent
-    exists = os.path.isfile(dst)
-    size = os.path.getsize(dst) if exists else 0
-    rec.update(ok=bool(exists and size > 1024), save_ret=ret,
-               bytes=size, seconds=round(time.time() - t, 1))
-    try:
-        sw.CloseDoc(doc.GetTitle)
-    except Exception:
-        pass
+    def save():
+        rec["save_ret"] = doc.SaveAs3(dst, 0, 1)
+        return rec["save_ret"]
+
+    ok = N.checked_save(dst, [("SaveAs3", save)])
+    size = os.path.getsize(dst) if ok else 0
+    rec.update(ok=bool(ok and size > 1024), bytes=size,
+               seconds=round(time.time() - t, 1))
+    N.dispatch_close(sw, doc, before)
     return rec
 
 

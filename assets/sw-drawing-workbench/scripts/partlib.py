@@ -309,21 +309,25 @@ def _sw_load(sw, path):
     warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
     doc_type = 2 if ext == ".sldasm" else 1
     doc = sw.OpenDoc6(path, doc_type, 1, "", errs, warns)
-    if doc is None:
+    import sw_native as N
+    if doc is None or errs.value or N.path_key(doc.GetPathName) != N.path_key(path):
         return None, "OpenDoc6 失败 err=%s" % errs.value
     return doc, ""
 
 
 def _sw_probe_step(sw, src, tmp_probe):
     """模型 -> STEP 探针（量包围盒用）。返回 (ok, note)。"""
+    import sw_native as N
+    before = N.dispatch_snapshot(sw)
     doc, note = _sw_load(sw, src)
-    if doc is None:
-        return False, note
+    if not N.dispatch_owned(sw, doc, before):
+        return False, note or "Source is already open"
     title = doc.GetTitle
-    if doc.SaveAs3(tmp_probe, 0, 1) != 0:
-        sw.CloseDoc(title)
-        return False, "探针 STEP 另存失败"
-    sw.CloseDoc(title)   # 必须用 CloseDoc，doc.Close() 会 RPC 崩溃
+    try:
+        if doc.SaveAs3(tmp_probe, 0, 1) != 0:
+            return False, "STEP probe save failed"
+    finally:
+        N.dispatch_close(sw, doc, before)
     return True, title
 
 
@@ -348,7 +352,8 @@ def sw_scale_vba(src, target_dim, dim, out_path):
     tmp_scaled = None
     try:
         _p("启动 SolidWorks COM ...")
-        sw = win32com.client.Dispatch("SldWorks.Application")
+        import sw_native as N
+        sw = N.dispatch_2024()
         sw.Visible = True
         _p("SW 就绪 %s" % getattr(sw, "RevisionNumber", "?"))
 
@@ -390,16 +395,16 @@ def sw_scale_vba(src, target_dim, dim, out_path):
 
         # --- 第三步：缩放后 STEP 转回 SLDPRT ---
         _p("STEP 转回 SLDPRT ...")
-        doc, note = _sw_load(sw, tmp_scaled)
-        if doc is None:
-            sys.stderr.write("ERROR PARTLIB_SCALE_FAILED(54): 打开缩放 STEP 失败 %s\n" % note)
+        before = N.dispatch_snapshot(sw)
+        if any(N.path_key(d.GetPathName) == N.path_key(out_path) for d in before):
             return EXIT_SCALE_FAILED
-        title = doc.GetTitle
-        rc = doc.SaveAs3(out_path, 0, 1)
+        doc, note = _sw_load(sw, tmp_scaled)
+        if not N.dispatch_owned(sw, doc, before):
+            return EXIT_SCALE_FAILED
         try:
-            sw.CloseDoc(title)
-        except Exception:
-            pass
+            rc = doc.SaveAs3(out_path, 0, 1)
+        finally:
+            N.dispatch_close(sw, doc, before)
         if rc != 0:
             sys.stderr.write("ERROR PARTLIB_SCALE_FAILED(54): SaveAs3 SLDPRT rc=%s\n" % rc)
             return EXIT_SCALE_FAILED

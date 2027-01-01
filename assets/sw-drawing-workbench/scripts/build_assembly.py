@@ -332,27 +332,21 @@ def verify_saved(sw, path, expect_components, expect_mates, log) -> bool:
     """
     import shutil
 
-    probe = os.path.join(os.path.dirname(os.path.abspath(path)),
-                         "_verify_copy.SLDASM")
-    try:
-        shutil.copyfile(path, probe)
-    except Exception as exc:
-        log("SAVED_VERIFY_FAILED copy: %s" % exc)
-        return False
-
-    try:
-        sw.OpenDoc6(probe, 2, 1, "", 0, 0)
-    except Exception as exc:
-        log("SAVED_VERIFY_FAILED open: %s" % exc)
-        return False
-
-    doc = sw.IActiveDoc2
+    import tempfile
+    probe = doc = None
     ok = False
     try:
-        if doc is None or doc.GetType() != 2:
-            log("SAVED_VERIFY_FAILED 打开后不是装配体（type=%s）"
-                % (doc.GetType() if doc is not None else None))
-            return False
+        before = N.documents(sw)
+        previous = sw.IActiveDoc2
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(os.path.abspath(path)),
+                                         prefix="_verify_", suffix=".SLDASM",
+                                         delete=False) as tmp:
+            probe = tmp.name
+            with open(path, "rb") as source:
+                shutil.copyfileobj(source, tmp)
+        doc = N.open_checked(sw, probe, 2, log)
+        if any(N.same_doc(doc, old) for old in before):
+            raise RuntimeError("Verification reused a pre-existing document")
         asm = doc.QueryInterface(N.load_typelib().IAssemblyDoc)
         clist = N.components(asm, doc=doc)
         ncomp = len(clist)
@@ -365,16 +359,21 @@ def verify_saved(sw, path, expect_components, expect_mates, log) -> bool:
         if not ok:
             log("SAVED_VERIFY_DETAIL names=%s"
                 % "|".join(str(N._prop(c, "Name2")) for c in clist))
+    except Exception as exc:
+        log("SAVED_VERIFY_FAILED %s" % exc)
+        ok = False
     finally:
-        # 关掉副本，别在会话里留文档（CloseDoc 按标题，副本未被改动不会弹框）
-        try:
-            sw.CloseDoc(N.doc_title(doc))
-        except Exception:
-            pass
-        try:
-            os.remove(probe)
-        except Exception:
-            pass
+        if probe:
+            try:
+                if doc:
+                    N.close_owned(sw, doc, probe, before)
+                N.guard_output(sw, probe)
+                os.remove(probe)
+                if previous and not N.same_doc(previous, sw.IActiveDoc2):
+                    N.require_active(sw, previous)
+            except Exception as exc:
+                log("SAVED_VERIFY_FAILED cleanup: %s" % exc)
+                ok = False
     return ok
 
 
@@ -492,6 +491,8 @@ def run(recipe_path, out_override, log_dir, template, freeze_override,
     #   覆盖它了（SaveAs3 到已存在/同路径必失败）。存到旁边，最终落盘才是一次
     #   干净的 SaveAs。
     early_path = os.path.join(ldir, "_early.SLDASM")
+    N.require_active(sw, doc)
+    N.guard_output(sw, early_path, doc)
     saved_early = N.save_as(doc, early_path)
     log("ASSEMBLY_SAVED_EARLY path=%s ok=%s" % (early_path, saved_early))
 
@@ -628,6 +629,8 @@ def run(recipe_path, out_override, log_dir, template, freeze_override,
 
     log("REBUILD_AFTER_MATES=%s" % N.rebuild(doc))
 
+    N.require_active(sw, doc)
+    N.guard_output(sw, out_path, doc)
     saved = N.save_as(doc, out_path)
     if saved:
         log("ASSEMBLY_SAVED path=%s size=%d dirty=%s"
@@ -769,6 +772,9 @@ def selftest() -> int:
         def __init__(self):
             self.opened = []
 
+        def GetDocumentCount(self):
+            return 0
+
         def OpenDoc6(self, p, t, o, c, e, w):
             self.opened.append((p, t))
             return None
@@ -790,11 +796,11 @@ def selftest() -> int:
     check("打不开 → 判失败（不误判通过）", got is False, "got=%r" % (got,))
     check("打开的是副本而非原路径",
           bool(fsw.opened) and fsw.opened[0][0] != target
-          and os.path.basename(fsw.opened[0][0]) == "_verify_copy.SLDASM",
+          and os.path.basename(fsw.opened[0][0]).startswith("_verify_"),
           "opened=%s" % (fsw.opened[0][0] if fsw.opened else None))
     check("打开类型是装配体(2)",
           bool(fsw.opened) and fsw.opened[0][1] == 2)
-    check("副本用完即删", not os.path.exists(os.path.join(tmpdir, "_verify_copy.SLDASM")))
+    check("副本用完即删", bool(fsw.opened) and not os.path.exists(fsw.opened[0][0]))
     check("失败有日志", any("SAVED_VERIFY_FAILED" in s for s in seen),
           "|".join(seen)[:80])
     try:

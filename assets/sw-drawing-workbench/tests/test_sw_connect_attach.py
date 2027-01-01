@@ -23,6 +23,13 @@ import sw_native
 class _FakeSW:
     def __init__(self):
         self.Visible = False
+        self.pid = 111
+
+    def GetProcessID(self):
+        return self.pid
+
+    def RevisionNumber(self):
+        return "32.0.1"
 
 
 def _fake_typelib():
@@ -45,9 +52,10 @@ class ConnectAttachClassificationTests(unittest.TestCase):
         co.assert_not_called()
 
     def test_rot_miss_but_existing_process_reused_is_attach(self):
+        self.sw.pid = 5696
         with mock.patch.object(sw_native, "load_typelib", return_value=_fake_typelib()), \
              mock.patch.object(sw_native, "running_sldworks_pids", side_effect=[[5696], [5696]]), \
-             mock.patch("comtypes.client.GetActiveObject", side_effect=OSError("not in ROT")), \
+             mock.patch("comtypes.client.GetActiveObject", side_effect=OSError(22, "not in ROT", None, -2147221021)), \
              mock.patch("comtypes.client.CreateObject", return_value=self.sw) as co:
             got, how = sw_native.connect(visible=True)
         self.assertIs(got, self.sw)
@@ -56,9 +64,10 @@ class ConnectAttachClassificationTests(unittest.TestCase):
         self.assertTrue(self.sw.Visible)
 
     def test_no_process_before_is_create(self):
+        self.sw.pid = 2222
         with mock.patch.object(sw_native, "load_typelib", return_value=_fake_typelib()), \
              mock.patch.object(sw_native, "running_sldworks_pids", side_effect=[[], [2222]]), \
-             mock.patch("comtypes.client.GetActiveObject", side_effect=OSError("not in ROT")), \
+             mock.patch("comtypes.client.GetActiveObject", side_effect=OSError(22, "not in ROT", None, -2147221021)), \
              mock.patch("comtypes.client.CreateObject", return_value=self.sw) as co:
             got, how = sw_native.connect(visible=False)
         self.assertIs(got, self.sw)
@@ -67,9 +76,10 @@ class ConnectAttachClassificationTests(unittest.TestCase):
         self.assertFalse(self.sw.Visible)
 
     def test_preexisting_process_disappearing_is_create(self):
+        self.sw.pid = 7777
         with mock.patch.object(sw_native, "load_typelib", return_value=_fake_typelib()), \
              mock.patch.object(sw_native, "running_sldworks_pids", side_effect=[[5696], [7777]]), \
-             mock.patch("comtypes.client.GetActiveObject", side_effect=OSError("not in ROT")), \
+             mock.patch("comtypes.client.GetActiveObject", side_effect=OSError(22, "not in ROT", None, -2147221021)), \
              mock.patch("comtypes.client.CreateObject", return_value=self.sw):
             _got, how = sw_native.connect(visible=True)
         self.assertEqual(how, "create")
