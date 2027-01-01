@@ -479,14 +479,70 @@ def _validate_execute_repair_payload(payload):
     return source_path, quality_path, plan_path, output_path, post_report_path, roots, plan, approval
 
 
+def _persist_repair_audit(payload, source_path, quality_path, plan_path,
+                             output_path, post_report_path, plan, approval,
+                             outcome, result=None, cleanup_confirmed=None):
+    """Persist a tamper-evident G6.4 record before reporting worker success."""
+    from swwb_core.repair_audit import build_repair_audit_record, append_audit_record
+    context = payload.get("workflow_context") or {}
+    with open(quality_path, "r", encoding="utf-8") as handle:
+        pre_quality = json.load(handle)
+    pre_ref = {"path": quality_path, "sha256": _sha256_file(quality_path)}
+    audit_context = {
+        "workflow": {
+            "run_id": context.get("run_id"),
+            "task_id": context.get("task_id"),
+            "attempt": context.get("attempt_number"),
+        },
+        "source": {"path": source_path, "sha256": _sha256_file(source_path)},
+        "plan": plan,
+        "execution": {
+            "outcome": outcome,
+            "worker_request_id": payload.get("worker_request_id"),
+            "derived_output_removed": cleanup_confirmed,
+        },
+        "pre_quality": pre_quality,
+        "pre_quality_evidence": pre_ref,
+        "source_after_sha256": _sha256_file(source_path),
+    }
+    if approval:
+        audit_context["approval"] = {
+            "approval_id": approval.get("approval_ref"),
+            "reviewer": approval.get("reviewer"),
+            "plan_fingerprint": approval.get("plan_fingerprint"),
+            "attempt": approval.get("attempt_number"),
+            "independent_engineer_review": approval.get("independent_engineer") is True,
+        }
+    if outcome == "SUCCESS":
+        with open(post_report_path, "r", encoding="utf-8") as handle:
+            post_quality = json.load(handle)
+        audit_context["post_quality"] = post_quality
+        audit_context["post_quality_evidence"] = {
+            "path": post_report_path, "sha256": _sha256_file(post_report_path),
+        }
+        audit_context["output"] = {
+            "path": output_path, "sha256": _sha256_file(output_path),
+        }
+    audit_record = build_repair_audit_record(audit_context)
+    ledger_path = os.path.join(os.path.dirname(post_report_path), "repair_audit.jsonl")
+    append_audit_record(ledger_path, audit_record)
+    return {"path": ledger_path, "record_fingerprint": audit_record["record_fingerprint"],
+            "status": audit_record["execution"]["status"]}
+
+
 def _run_assembly_repair(payload):
     (source_path, quality_path, plan_path, output_path, post_report_path,
      roots, plan, approval) = _validate_execute_repair_payload(payload)
     if not plan.get("proposals"):
+        audit = _persist_repair_audit(
+            payload, source_path, quality_path, plan_path, output_path,
+            post_report_path, plan, approval, "NO_REPAIR_PROPOSALS",
+        )
         return "SUCCEEDED", {
             "execution_state": "NO_REPAIR_PROPOSALS",
             "repair_plan_fingerprint": plan["plan_fingerprint"],
             "source_sha256": _sha256_file(source_path),
+            "audit": audit,
             "message": "G6 produced no actionable native repair proposals; no CAD file was opened or modified.",
         }, None
     if os.name != "nt":
@@ -537,6 +593,12 @@ def _run_assembly_repair(payload):
             "post_quality_report_path": post_report_path,
             "post_quality_report_sha256": _sha256_file(post_report_path),
         }
+        result["audit"] = _persist_repair_audit(
+            payload, source_path, quality_path, plan_path, output_path,
+            post_report_path, plan, approval, "SUCCESS", result,
+        )
+        if result["audit"]["status"] != "VERIFIED":
+            raise ValueError("G6.4 audit did not verify the successful repair evidence")
         result["log_tail"] = captured.getvalue()[-MAX_LOG_CHARS:]
         return "SUCCEEDED", result, None
     finally:
