@@ -23,6 +23,7 @@ class WorkflowWorkerAdapter(object):
         "PLAN_ENGINEERING_DRAWING": "plan_engineering_drawing",
         "VERIFY_ENGINEERING_DRAWING_DELIVERY": "verify_engineering_drawing_delivery",
         "ANALYZE_REVISION_IMPACT": "analyze_revision_impact",
+        "CREATE_REVISION_BASELINE": "create_revision_baseline",
     }
 
     def __init__(self, store, engine, supervisor, worker_id):
