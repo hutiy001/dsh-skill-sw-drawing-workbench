@@ -229,6 +229,9 @@ class SolidWorks2024RepairBackend(NativeRepairBackend):
                 if proposal.get("action") != "ADJUST_MATE_DISTANCE":
                     raise RepairPlanError("SW_REPAIR_ACTION_NOT_ENABLED_NATIVE",
                                           "Only ADJUST_MATE_DISTANCE is enabled; mate suppression is disabled")
+                if proposal.get("issue_code") != "MATE_FEATURE_ERROR":
+                    raise RepairPlanError("SW_REPAIR_ISSUE_EVIDENCE_MISMATCH",
+                                          "Distance-mate repair must be bound to a G5 mate-feature error")
                 target = proposal.get("target_feature")
                 if not isinstance(target, str) or not target.strip():
                     raise RepairPlanError("SW_REPAIR_TARGET_INVALID",
