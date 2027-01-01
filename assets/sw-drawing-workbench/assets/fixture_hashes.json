@@ -1,7 +1,7 @@
 {
  "comment": "fixture 运行态污染防线：check_fixtures.py 校验",
  "hashes": {
-  "assets/sample_job/cad_job.yaml": "783a6b153706335a201f9517d6a134565efbf4cf546942ec9b4bdd86477ecc03",
+  "assets/sample_job/cad_job.yaml": "8cd6d67756fb2b1ea6f786fb361b4075a4ab1b539a2c63be378064c0299e3dc4",
   "assets/sample_job/contract_fingerprint.json": "99f038e19b75f9156a7f5cb8550bd434d529b3985fc4549cfa2ea82b51010482",
   "assets/sample_job/expected_report.json": "0049f728838b2115150b19210a497b2194596d145ab6af7bfa556bb900c1f98c",
   "assets/sample_job/feature_graph.json": "f09bf540a20c20e0513333ac9ff4e0b50e9fccda65248a078a17ba301da83b93",
