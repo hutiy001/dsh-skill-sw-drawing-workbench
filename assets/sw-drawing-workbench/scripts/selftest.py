@@ -1092,9 +1092,22 @@ def main():
                              d2 == 80.0, "got=%s" % d2))
         results.append(check("正向：CN2PART 六角螺栓 -> hexagon head bolts gb",
                              tb.CN2PART.get("六角螺栓") == "hexagon head bolts gb"))
-        ok2, rc2, out2, err2 = run(["scripts/toolbox.py", "pick", "--file",
-                                    os.path.join(tmp, "nope.sldprt"), "--spec",
-                                    "M8x40"], expect=60)
+        # hermetic 夹具：临时 GB 根 + TOOLBOX_ROOT_OVERRIDE。本用例测的是
+        # 「主件不存在 -> 60」，不能因为 CI runner 没装 SolidWorks/Toolbox
+        # 先在库根探测处返回 59 而判失败（与段落 7 的 PARTLIB_INDEX_OVERRIDE 同法）。
+        _old_tb_root = os.environ.get("TOOLBOX_ROOT_OVERRIDE")
+        _tb_root = os.path.join(tmp, "toolbox_root")
+        os.makedirs(os.path.join(_tb_root, "GB"), exist_ok=True)
+        os.environ["TOOLBOX_ROOT_OVERRIDE"] = _tb_root
+        try:
+            ok2, rc2, out2, err2 = run(["scripts/toolbox.py", "pick", "--file",
+                                        os.path.join(tmp, "nope.sldprt"), "--spec",
+                                        "M8x40"], expect=60)
+        finally:
+            if _old_tb_root is None:
+                os.environ.pop("TOOLBOX_ROOT_OVERRIDE", None)
+            else:
+                os.environ["TOOLBOX_ROOT_OVERRIDE"] = _old_tb_root
         results.append(check("负向：主件不存在 -> TOOLBOX_PART_NOT_FOUND(60)",
                              ok2 and "TOOLBOX_PART_NOT_FOUND" in err2, "rc=%s" % rc2))
         # 负向：stage 子命令必须真的消失（已随宏链路移除），而不是悄悄返回 0
