@@ -26,6 +26,7 @@ def make_context(outcome="SUCCESS", post_status="PASS", proposals=None, source_a
         "execution": {"outcome": outcome, "worker_request_id": "req-2", "derived_output_removed": removed},
         "pre_quality": {"status": "FAIL"},
         "pre_quality_evidence": {"path": "/safe/pre.json", "sha256": "sha256:pre"},
+        "plan_artifact_evidence": {"path": "/safe/plan.json", "sha256": "sha256:plan-artifact"},
         "output": {"path": "/safe/attempt-2/repaired.SLDASM", "sha256": "sha256:derived"},
         "post_quality": {"status": post_status},
         "post_quality_evidence": {"path": "/safe/post.json", "sha256": "sha256:post"},
