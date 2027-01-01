@@ -504,6 +504,7 @@ def _run_assembly_repair(payload):
         from swwb_core.assembly_repair import execute_repair_transaction
         from solidworks_repair_executor import SolidWorks2024RepairBackend
         os.makedirs(os.path.dirname(post_report_path), exist_ok=True)
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
         backend = SolidWorks2024RepairBackend(
             roots, post_report_path, source_path, _sha256_file(source_path),
         )
