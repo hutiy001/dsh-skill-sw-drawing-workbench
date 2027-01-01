@@ -79,7 +79,7 @@ class BaselineSnapshotTests(unittest.TestCase):
 
     def test_worker_persists_baseline_candidate_without_cad_host(self):
         with tempfile.TemporaryDirectory() as directory:
-            output = os.path.join(directory, "baseline.json")
+            output = os.path.join(self.root, "baseline.json")
             status, result, error = solidworks_worker._run_baseline_snapshot({
                 "allowed_roots": [self.root],
                 "output_path": output,
