@@ -60,7 +60,7 @@ class DynamicApprovalFixture(unittest.TestCase):
                      "output_path": "C:/fixture/repair/assembly_repaired.SLDASM",
                      "post_quality_report_path": "C:/fixture/repair/review/post.json",
                      "allowed_roots": ["C:/fixture"],
-                 }},
+                 }}},
             ],
             "approval_policy": {"require_independent_engineering_review": True},
             "execution_state": "PLAN_ONLY",
