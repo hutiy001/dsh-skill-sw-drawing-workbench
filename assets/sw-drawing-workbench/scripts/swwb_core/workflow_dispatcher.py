@@ -91,6 +91,24 @@ class WorkflowWorkerAdapter(object):
                 }
 
         payload = dict(worker_request.get("payload") or {})
+        if task_plan.get("kind") == "EXECUTE_ASSEMBLY_REPAIR":
+            deps = task_plan.get("depends_on") or []
+            dep = next((item for item in run.get("tasks", [])
+                        if item.get("task_id") == deps[0]), None) if len(deps) == 1 else None
+            plan_output = (dep or {}).get("output") or {}
+            dynamic_plan = plan_output.get("plan") or {}
+            artifact = plan_output.get("artifact") or {}
+            if (not isinstance(dynamic_plan, dict)
+                    or not isinstance(dynamic_plan.get("plan_fingerprint"), str)):
+                return {
+                    "transport_state": "NOT_STARTED", "outcome_unknown": False,
+                    "workflow": self._fail_claim(
+                        run_id, claim, "WORKFLOW_REPAIR_PLAN_OUTPUT_MISSING",
+                        "The completed G6 planner task has no dynamic repair plan",
+                    ),
+                }
+            payload["expected_repair_plan_fingerprint"] = dynamic_plan["plan_fingerprint"]
+            payload["expected_repair_plan_artifact_sha256"] = artifact.get("sha256")
         payload["workflow_context"] = {
             "run_id": run_id, "task_id": task_id,
             "attempt_id": claim["attempt_id"],
