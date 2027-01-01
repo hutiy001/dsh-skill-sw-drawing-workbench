@@ -167,7 +167,7 @@ def append_audit_record(path, record):
         os.makedirs(parent)
     fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as stream:
-        stream.write(canonical_json(record) + "\\n")
+        stream.write(canonical_json(record) + chr(10))
         stream.flush()
         os.fsync(stream.fileno())
     return path
