@@ -7,6 +7,7 @@ PartForge handlers are deliberately not inferred or silently substituted.
 from __future__ import absolute_import
 
 import datetime
+import os
 
 from .worker_protocol import WorkerProtocolError, create_worker_request
 from .worker_supervisor import WorkerSupervisorError
@@ -103,10 +104,10 @@ class WorkflowWorkerAdapter(object):
                     ),
                 }
             attempt_dir = "attempt-%04d" % claim["attempt_number"]
-            output_dir = __import__("os").path.join(__import__("os").path.dirname(base_output), attempt_dir)
-            payload["output_path"] = __import__("os").path.join(output_dir, __import__("os").path.basename(base_output))
-            payload["post_quality_report_path"] = __import__("os").path.join(
-                output_dir, "review", __import__("os").path.basename(base_report))
+            output_dir = os.path.join(os.path.dirname(base_output), attempt_dir)
+            payload["output_path"] = os.path.join(output_dir, os.path.basename(base_output))
+            payload["post_quality_report_path"] = os.path.join(
+                output_dir, "review", os.path.basename(base_report))
             deps = task_plan.get("depends_on") or []
             dep = next((item for item in run.get("tasks", [])
                         if item.get("task_id") == deps[0]), None) if len(deps) == 1 else None
