@@ -124,8 +124,13 @@ metadata:
 - D3-G6.2 原生适配器当前只允许在派生 SLDASM 副本中修改现有 MateDistance 的第一个线性尺寸；必须精确定位唯一 MateGroup 子特征、匹配 IMate2.Type、绑定当前配置、核对 expected_current、工程上下限、重建、读回并保存。
 - SetSystemValue3 使用系统单位米；当前配置枚举 swSetValue_InThisConfiguration=1，读取当前配置使用 swThisConfiguration=1。枚举值必须以 SW2024 官方 API 定义为准。
 - Mate 抑制、组件移动、删除配合及其他 Mate 类型均未开放。过约束状态本身不是冗余 Mate 的证明；SUPPRESS_REDUNDANT_MATE 必须被原生执行器拒绝。
-- 原生适配器类虽已实现，但尚未注册到 D3-F Worker：需要先补齐独立审批对动态 G6 repair-plan fingerprint 的绑定，再开放 CAD 执行。静态 workflow plan 的批准不能替代动态 repair plan 审批。
+- G6.3 已将原生适配器接入隔离 D3-F Worker：动态修复审批绑定已完成 G6 任务输出中的 repair-plan fingerprint，且必须显式 `independent_engineer_review=true`；静态 workflow fingerprint 不能替代。
 - G6.2 详细设计见 `docs/architecture/V2.1-phase-D3G6.2-solidworks-native-repair-adapter.md`。
+- G6.3 执行任务 `EXECUTE_ASSEMBLY_REPAIR` 的静态 `approval_required` 必须为 false，审批由 WorkflowEngine 专用动态门禁处理；有 proposals 时必须对当前 attempt 的 repair-plan fingerprint 单独审批，无 proposals 时仅返回 `NO_REPAIR_PROPOSALS` 且不启动 COM。
+- `independent_engineer_review=true` 当前是可审计的审批人声明，不等同于身份提供方验证的工程师角色；在接入受信任的企业身份/角色授权前，不得将其宣称为已验证的独立工程师身份。
+- G6.3 Worker 执行前重新核对 G6 plan artifact SHA-256、plan fingerprint、G5 report fingerprint、原始 SLDASM SHA-256、source path、workflow attempt 与审批指纹；独立工程师标记缺失、计划过期或文件证据不一致时，必须在 COM 初始化前拒绝。
+- 每次修复尝试使用独立 `attempt-XXXX` 目录。SW2024 修改仅作用于派生副本；重建、读回、保存和完整 G5 PASS 缺一不可。失败时删除派生 SLDASM，保留审计/失败报告；超时或未知结果必须经 D3-F NEEDS_RECONCILIATION，不得自动重试。
+- G6.3 详细设计见 `docs/architecture/V2.1-phase-D3G6.3-dynamic-approval-worker.md`。
 
 
 - G3 支持实体数量、体积范围、X/Y/Z 包围盒范围、面数量及必需特征树名称检查。验收规则来自已批准设计输入，不得根据生成结果反向臆造。

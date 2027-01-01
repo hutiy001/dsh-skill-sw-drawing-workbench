@@ -7,6 +7,7 @@ PartForge handlers are deliberately not inferred or silently substituted.
 from __future__ import absolute_import
 
 import datetime
+import os
 
 from .worker_protocol import WorkerProtocolError, create_worker_request
 from .worker_supervisor import WorkerSupervisorError
@@ -18,6 +19,7 @@ class WorkflowWorkerAdapter(object):
         "BUILD_FEATURE_GRAPH_PART": "build_feature_graph_part",
         "VALIDATE_ASSEMBLY_QUALITY": "validate_assembly_quality",
         "PLAN_ASSEMBLY_REPAIRS": "plan_assembly_repairs",
+        "EXECUTE_ASSEMBLY_REPAIR": "execute_assembly_repair",
     }
 
     def __init__(self, store, engine, supervisor, worker_id):
@@ -72,14 +74,20 @@ class WorkflowWorkerAdapter(object):
             }
 
         approval = None
-        if task_plan.get("approval_required"):
-            approval = self.store.connection.execute(
-                "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
-                "AND attempt_number=? AND decision='APPROVED' AND plan_fingerprint=? "
-                "ORDER BY created_at DESC LIMIT 1",
-                (run_id, task_id, claim["attempt_number"], run["plan_fingerprint"]),
-            ).fetchone()
-            if not approval:
+        if task_plan.get("approval_required") or task_plan.get("kind") == "EXECUTE_ASSEMBLY_REPAIR":
+            required_fingerprint = self.engine.required_approval_fingerprint(run_id, task_id)
+            if required_fingerprint is not None:
+                approval_sql = (
+                    "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
+                    "AND attempt_number=? AND decision='APPROVED' AND plan_fingerprint=? "
+                )
+                if task_plan.get("kind") == "EXECUTE_ASSEMBLY_REPAIR":
+                    approval_sql += "AND independent_engineer_review=1 "
+                approval_sql += "ORDER BY created_at DESC LIMIT 1"
+                approval = self.store.connection.execute(
+                    approval_sql, (run_id, task_id, claim["attempt_number"], required_fingerprint),
+                ).fetchone()
+            if required_fingerprint is not None and not approval:
                 return {
                     "transport_state": "NOT_STARTED", "outcome_unknown": False,
                     "workflow": self._fail_claim(
@@ -89,6 +97,39 @@ class WorkflowWorkerAdapter(object):
                 }
 
         payload = dict(worker_request.get("payload") or {})
+        if task_plan.get("kind") == "EXECUTE_ASSEMBLY_REPAIR":
+            base_output = payload.get("output_path")
+            base_report = payload.get("post_quality_report_path")
+            if not isinstance(base_output, str) or not isinstance(base_report, str):
+                return {
+                    "transport_state": "NOT_STARTED", "outcome_unknown": False,
+                    "workflow": self._fail_claim(
+                        run_id, claim, "WORKFLOW_REPAIR_OUTPUT_PATHS_MISSING",
+                        "G6.3 repair task must reserve output and post-check report paths",
+                    ),
+                }
+            attempt_dir = "attempt-%04d" % claim["attempt_number"]
+            output_dir = os.path.join(os.path.dirname(base_output), attempt_dir)
+            payload["output_path"] = os.path.join(output_dir, os.path.basename(base_output))
+            payload["post_quality_report_path"] = os.path.join(
+                output_dir, "review", os.path.basename(base_report))
+            deps = task_plan.get("depends_on") or []
+            dep = next((item for item in run.get("tasks", [])
+                        if item.get("task_id") == deps[0]), None) if len(deps) == 1 else None
+            plan_output = (dep or {}).get("output") or {}
+            dynamic_plan = plan_output.get("plan") or {}
+            artifact = plan_output.get("artifact") or {}
+            if (not isinstance(dynamic_plan, dict)
+                    or not isinstance(dynamic_plan.get("plan_fingerprint"), str)):
+                return {
+                    "transport_state": "NOT_STARTED", "outcome_unknown": False,
+                    "workflow": self._fail_claim(
+                        run_id, claim, "WORKFLOW_REPAIR_PLAN_OUTPUT_MISSING",
+                        "The completed G6 planner task has no dynamic repair plan",
+                    ),
+                }
+            payload["expected_repair_plan_fingerprint"] = dynamic_plan["plan_fingerprint"]
+            payload["expected_repair_plan_artifact_sha256"] = artifact.get("sha256")
         payload["workflow_context"] = {
             "run_id": run_id, "task_id": task_id,
             "attempt_id": claim["attempt_id"],
@@ -104,6 +145,7 @@ class WorkflowWorkerAdapter(object):
                 "reason": approval["reason"],
                 "plan_fingerprint": approval["plan_fingerprint"],
                 "attempt_number": approval["attempt_number"],
+                "independent_engineer": bool(approval["independent_engineer_review"]),
             }
         try:
             remaining = (

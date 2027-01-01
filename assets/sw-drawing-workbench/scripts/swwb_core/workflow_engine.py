@@ -91,6 +91,20 @@ def _validate_plan(plan):
             _error("WORKFLOW_MUTATION_APPROVAL_REQUIRED",
                    "CAD-affecting or asset-registration tasks must require approval",
                    {"task_id": task_id, "kind": item["kind"]})
+        if item["kind"] == "EXECUTE_ASSEMBLY_REPAIR":
+            if item["approval_required"] is not False:
+                _error("WORKFLOW_DYNAMIC_REPAIR_APPROVAL_INVALID",
+                       "G6.3 repair execution uses runtime-plan approval, not static workflow approval",
+                       {"task_id": task_id})
+            repair_deps = item.get("depends_on", [])
+            if not isinstance(repair_deps, list) or len(repair_deps) != 1:
+                _error("WORKFLOW_REPAIR_DEPENDENCY_INVALID",
+                       "G6.3 repair execution must depend on exactly one G6 plan task")
+            worker_request = item.get("worker_request")
+            if (not isinstance(worker_request, dict)
+                    or worker_request.get("operation") != "execute_assembly_repair"):
+                _error("WORKFLOW_REPAIR_HANDLER_INVALID",
+                       "G6.3 repair task must use the registered execute_assembly_repair operation")
         deps = item.get("depends_on", [])
         if not isinstance(deps, list) or any(not isinstance(x, str) for x in deps):
             _error("WORKFLOW_TASK_DEPENDENCIES_INVALID", "Task depends_on must be a list of IDs")
@@ -223,6 +237,15 @@ class WorkflowEngine(object):
                 CREATE INDEX IF NOT EXISTS idx_workflow_events_run
                     ON workflow_events(run_id, sequence);
             """)
+            approval_columns = {
+                row["name"] for row in self.store.connection.execute(
+                    "PRAGMA table_info(workflow_approvals)"
+                ).fetchall()
+            }
+            if "independent_engineer_review" not in approval_columns:
+                self.store.connection.execute(
+                    "ALTER TABLE workflow_approvals ADD COLUMN independent_engineer_review INTEGER NOT NULL DEFAULT 0"
+                )
 
     def _event(self, run_id, task_id, event_type, actor, payload):
         event_id = "WFE-" + uuid.uuid4().hex
@@ -397,8 +420,48 @@ class WorkflowEngine(object):
         ).fetchall()
         return [dict(row, payload=_decode(row["payload_json"], {})) for row in rows]
 
+    def _approval_fingerprint(self, run_id, task):
+        """Bind repair execution approval to the dynamic G6 plan, not the static workflow."""
+        if task["kind"] != "EXECUTE_ASSEMBLY_REPAIR":
+            row = self.store.connection.execute(
+                "SELECT plan_fingerprint FROM workflow_runs WHERE run_id=?", (run_id,)
+            ).fetchone()
+            return row["plan_fingerprint"] if row else None
+        deps = _decode(task["depends_on_json"], [])
+        if len(deps) != 1:
+            _error("WORKFLOW_REPAIR_DEPENDENCY_INVALID",
+                   "Assembly repair execution must depend on exactly one G6 plan task")
+        row = self.store.connection.execute(
+            "SELECT output_json,state FROM workflow_tasks WHERE run_id=? AND task_id=?",
+            (run_id, deps[0]),
+        ).fetchone()
+        if not row or row["state"] != "SUCCEEDED":
+            return None
+        output = _decode(row["output_json"], {})
+        plan = output.get("plan") if isinstance(output, dict) else None
+        if not isinstance(plan, dict) or plan.get("schema_version") != "swwb.assembly-repair-plan.v1":
+            _error("WORKFLOW_REPAIR_PLAN_MISSING", "Completed G6 dependency has no supported repair plan")
+        supplied = plan.get("plan_fingerprint")
+        body = dict(plan)
+        body.pop("plan_fingerprint", None)
+        if not isinstance(supplied, str) or stable_fingerprint(body) != supplied:
+            _error("WORKFLOW_REPAIR_PLAN_FINGERPRINT_INVALID", "Dynamic repair plan fingerprint is invalid")
+        proposals = plan.get("proposals")
+        if not isinstance(proposals, list):
+            _error("WORKFLOW_REPAIR_PROPOSALS_INVALID", "Dynamic repair plan proposals must be a list")
+        return supplied if proposals else None
+
+    def required_approval_fingerprint(self, run_id, task_id):
+        task = self.store.connection.execute(
+            "SELECT * FROM workflow_tasks WHERE run_id=? AND task_id=?",
+            (run_id, task_id),
+        ).fetchone()
+        if not task:
+            _error("WORKFLOW_TASK_NOT_FOUND", "Unknown workflow task")
+        return self._approval_fingerprint(run_id, task)
+
     def approve_task(self, run_id, task_id, actor, reason, decision="APPROVED",
-                     plan_fingerprint=None):
+                     plan_fingerprint=None, independent_engineer_review=False):
         if decision not in ("APPROVED", "REJECTED"):
             _error("WORKFLOW_APPROVAL_DECISION_INVALID", "Decision must be APPROVED or REJECTED")
         if not all(isinstance(x, str) and x.strip() for x in (actor, reason)):
@@ -413,9 +476,19 @@ class WorkflowEngine(object):
             ).fetchone()
             if not run or not task:
                 _error("WORKFLOW_TASK_NOT_FOUND", "Unknown workflow run or task")
-            if plan_fingerprint and plan_fingerprint != run["plan_fingerprint"]:
-                _error("WORKFLOW_APPROVAL_STALE", "Approval references a different plan fingerprint")
-            if not task["approval_required"]:
+            expected_fingerprint = self._approval_fingerprint(run_id, task)
+            if task["kind"] == "EXECUTE_ASSEMBLY_REPAIR" and expected_fingerprint is None:
+                _error("WORKFLOW_REPAIR_NO_ACTION_REQUIRED",
+                       "No actionable G6 repair proposals exist; native execution cannot be approved")
+            if (task["kind"] == "EXECUTE_ASSEMBLY_REPAIR"
+                    and independent_engineer_review is not True):
+                _error("WORKFLOW_INDEPENDENT_ENGINEER_REVIEW_REQUIRED",
+                       "G6.3 requires an explicit independent-engineer review attestation")
+            if plan_fingerprint != expected_fingerprint:
+                _error("WORKFLOW_APPROVAL_STALE",
+                       "Approval must reference the exact current task approval fingerprint",
+                       {"expected_fingerprint": expected_fingerprint})
+            if not task["approval_required"] and task["kind"] != "EXECUTE_ASSEMBLY_REPAIR":
                 _error("WORKFLOW_APPROVAL_NOT_REQUIRED", "This task does not require approval")
             if task["state"] not in ("PENDING_APPROVAL", "PENDING"):
                 _error("WORKFLOW_TASK_NOT_APPROVABLE",
@@ -424,9 +497,11 @@ class WorkflowEngine(object):
             attempt_number = int(task["attempt_count"]) + 1
             self.store.connection.execute(
                 "INSERT INTO workflow_approvals(approval_id,run_id,task_id,attempt_number,"
-                "plan_fingerprint,decision,actor,reason,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                "plan_fingerprint,decision,actor,reason,created_at,independent_engineer_review) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
                 ("APR-" + uuid.uuid4().hex, run_id, task_id, attempt_number,
-                 run["plan_fingerprint"], decision, actor, reason, utc_now()),
+                 expected_fingerprint, decision, actor, reason, utc_now(),
+                 1 if independent_engineer_review is True else 0),
             )
             new_state = "PENDING" if decision == "APPROVED" else "REJECTED"
             self.store.connection.execute(
@@ -435,7 +510,8 @@ class WorkflowEngine(object):
             )
             self._event(run_id, task_id, "TASK_" + decision, actor, {
                 "attempt_number": attempt_number, "reason": reason,
-                "plan_fingerprint": run["plan_fingerprint"],
+                "plan_fingerprint": expected_fingerprint,
+                "workflow_plan_fingerprint": run["plan_fingerprint"],
             })
             self._refresh_run(run_id)
         return self.get_run(run_id)
@@ -490,15 +566,24 @@ class WorkflowEngine(object):
                 if not satisfied:
                     continue
                 attempt_number = int(task["attempt_count"]) + 1
-                if task["approval_required"]:
-                    approval = self.store.connection.execute(
-                        "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
-                        "AND attempt_number=? AND decision='APPROVED' "
-                        "AND plan_fingerprint=? ORDER BY created_at DESC LIMIT 1",
-                        (run_id, task["task_id"], attempt_number, run["plan_fingerprint"]),
-                    ).fetchone()
-                    if not approval:
-                        continue
+                if task["approval_required"] or task["kind"] == "EXECUTE_ASSEMBLY_REPAIR":
+                    required_fingerprint = self._approval_fingerprint(run_id, task)
+                    if required_fingerprint is None and task["kind"] == "EXECUTE_ASSEMBLY_REPAIR":
+                        approval = None
+                    else:
+                        approval_sql = (
+                            "SELECT * FROM workflow_approvals WHERE run_id=? AND task_id=? "
+                            "AND attempt_number=? AND decision='APPROVED' AND plan_fingerprint=? "
+                        )
+                        if task["kind"] == "EXECUTE_ASSEMBLY_REPAIR":
+                            approval_sql += "AND independent_engineer_review=1 "
+                        approval_sql += "ORDER BY created_at DESC LIMIT 1"
+                        approval = self.store.connection.execute(
+                            approval_sql,
+                            (run_id, task["task_id"], attempt_number, required_fingerprint),
+                        ).fetchone()
+                        if not approval:
+                            continue
                 attempt_id = "ATT-" + uuid.uuid4().hex
                 lease_token = uuid.uuid4().hex
                 expires = _iso(now + datetime.timedelta(seconds=lease_seconds))
