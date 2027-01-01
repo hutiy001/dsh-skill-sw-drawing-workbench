@@ -92,6 +92,21 @@ class WorkflowWorkerAdapter(object):
 
         payload = dict(worker_request.get("payload") or {})
         if task_plan.get("kind") == "EXECUTE_ASSEMBLY_REPAIR":
+            base_output = payload.get("output_path")
+            base_report = payload.get("post_quality_report_path")
+            if not isinstance(base_output, str) or not isinstance(base_report, str):
+                return {
+                    "transport_state": "NOT_STARTED", "outcome_unknown": False,
+                    "workflow": self._fail_claim(
+                        run_id, claim, "WORKFLOW_REPAIR_OUTPUT_PATHS_MISSING",
+                        "G6.3 repair task must reserve output and post-check report paths",
+                    ),
+                }
+            attempt_dir = "attempt-%04d" % claim["attempt_number"]
+            output_dir = __import__("os").path.join(__import__("os").path.dirname(base_output), attempt_dir)
+            payload["output_path"] = __import__("os").path.join(output_dir, __import__("os").path.basename(base_output))
+            payload["post_quality_report_path"] = __import__("os").path.join(
+                output_dir, "review", __import__("os").path.basename(base_report))
             deps = task_plan.get("depends_on") or []
             dep = next((item for item in run.get("tasks", [])
                         if item.get("task_id") == deps[0]), None) if len(deps) == 1 else None
