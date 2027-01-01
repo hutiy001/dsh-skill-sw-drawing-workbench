@@ -12,6 +12,8 @@ from swwb_core.repair_audit import (
     RepairAuditError, append_audit_record, build_repair_audit_record,
     verify_repair_audit_record, load_verified_reconciliation_record, sha256_file,
 )
+from swwb_core.workflow_engine import WorkflowEngine
+
 
 def make_context(outcome="SUCCESS", post_status="PASS", proposals=None, source_after=None, removed=True):
     proposals = [{"candidate_id": "c1"}] if proposals is None else proposals
@@ -136,6 +138,32 @@ class RepairAuditTests(unittest.TestCase):
                     path, "sha256:wrong", record["record_fingerprint"],
                     [directory], "run-1", "repair-1", 2,
                 )
+
+
+    def test_workflow_engine_reconciles_success_through_verified_audit(self):
+        record = build_repair_audit_record(make_context(), created_at=100)
+        class FakeCursor:
+            def fetchone(self):
+                return {"attempt_number": 2}
+        class FakeConnection:
+            def execute(self, *args):
+                return FakeCursor()
+        class FakeStore:
+            connection = FakeConnection()
+        engine = WorkflowEngine.__new__(WorkflowEngine)
+        engine.store = FakeStore()
+        calls = []
+        engine.reconcile_attempt = lambda *args: calls.append(args) or {"state": "SUCCEEDED"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "repair_audit.jsonl")
+            append_audit_record(path, record)
+            result = engine.reconcile_attempt_with_audit(
+                "run-1", "repair-1", "attempt-2", "operator",
+                path, sha256_file(path), record["record_fingerprint"],
+                [directory], "checked verified post-repair evidence",
+            )
+        self.assertEqual(result["state"], "SUCCEEDED")
+        self.assertEqual(calls[0][3], "SUCCEEDED")
 
 if __name__ == "__main__":
     unittest.main()
