@@ -21,6 +21,7 @@ class WorkflowWorkerAdapter(object):
         "PLAN_ASSEMBLY_REPAIRS": "plan_assembly_repairs",
         "EXECUTE_ASSEMBLY_REPAIR": "execute_assembly_repair",
         "PLAN_ENGINEERING_DRAWING": "plan_engineering_drawing",
+        "VERIFY_ENGINEERING_DRAWING_DELIVERY": "verify_engineering_drawing_delivery",
     }
 
     def __init__(self, store, engine, supervisor, worker_id):

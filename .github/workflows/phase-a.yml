@@ -19,6 +19,7 @@ on:
       - develop/v2.1-phase-d3g6-4
       - develop/v2.1-phase-d3g6-5
       - develop/v2.1-phase-h1-drawing-plan
+      - develop/v2.1-phase-h1.1-drawing-quality-gate
       - develop/v2.1-phase-d3g5
       - develop/v2.1-phase-d3g6
       - develop/v2.1-phase-d3g6-2
