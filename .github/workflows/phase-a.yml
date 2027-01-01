@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - develop/v2.0.1
+      - fix/sw2024-real-machine-findings
   pull_request:
     branches:
       - main
@@ -31,7 +32,48 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install Python deps
+        # tests/test_sw_com.py 等单测 mock comtypes.client，但被测模块 sw_native
+        # 在 import 时就需要 comtypes —— 不装则是 ModuleNotFoundError，不是被 mock
+        # 掉的失败。pyyaml 是 validate_contract 合同解析所需。
+        run: python -m pip install --disable-pip-version-check comtypes pyyaml
       - name: Verify DSH bundle
         run: npm run verify
       - name: Run V2 core unit tests
         run: npm run test:core
+
+  selftest-gates:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.8", "3.12"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install Python deps
+        # selftest --full 的依赖组合（无 cv2 / build123d / 真实 SolidWorks 的
+        # CI 环境 = profile "PIL+comtypes+trimesh"，对应 README selftest-profiles
+        # 登记的 122 条）。不装 scipy：mesh 分段走纯 numpy 并查集兜底路径。
+        run: python -m pip install --disable-pip-version-check comtypes pyyaml numpy pillow trimesh
+      - name: Contract validation (sample_job)
+        # 指纹输出到工作区临时目录：validate_contract 成功时默认把
+        # contract_fingerprint.json 写到合同同目录，会把运行态指纹写进仓库。
+        run: |
+          $run = Join-Path $env:RUNNER_TEMP 'pr26-run'
+          New-Item -ItemType Directory -Force $run | Out-Null
+          python assets/sw-drawing-workbench/scripts/validate_contract.py `
+            assets/sw-drawing-workbench/assets/sample_job/cad_job.yaml `
+            --skip-source-check --no-fingerprint
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: check_wiring --strict
+        run: python assets/sw-drawing-workbench/scripts/check_wiring.py --strict
+      - name: selftest --full (offline, 122 cases)
+        working-directory: assets/sw-drawing-workbench
+        run: python scripts/selftest.py --full
+      - name: Fixture hash guard (run-state pollution check)
+        run: python assets/sw-drawing-workbench/scripts/check_fixtures.py

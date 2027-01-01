@@ -32,6 +32,14 @@ print = functools.partial(print, flush=True)
 
 
 def run(args, cwd=ROOT, expect=0):
+    # 自检对仓库内合同（assets/sample_job/...）的验证一律加 --no-fingerprint：
+    # validate_contract 成功时默认把 contract_fingerprint.json 写到合同同目录，
+    # 会把运行态指纹（含本机绝对路径）污染进仓库 fixture。显式 --fingerprint-out
+    # 的调用（落 tmp run 目录的用例）不受影响。
+    if (args and len(args) > 1 and not args[1].startswith("--")
+            and args[0].endswith("validate_contract.py")
+            and not any(a in ("--no-fingerprint", "--fingerprint-out") for a in args)):
+        args = list(args) + ["--no-fingerprint"]
     p = subprocess.run([PY] + args, cwd=cwd, capture_output=True, text=True)
     ok = (p.returncode == expect)
     return ok, p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
@@ -301,12 +309,17 @@ def main():
 
     results = []
     tmp = tempfile.mkdtemp(prefix="sw2024-selftest-")
+    # 运行态隔离（PR #26 审查意见 3）：门禁的 review 报告以**合同位置**为锚落盘，
+    # 指纹闸默认也写合同同目录。把 sample_job 复制进自检工作目录，所有对样例
+    # 合同的验证都跑在副本上 —— 仓库内 fixture 保持只读，check_fixtures.py 兜底。
+    SJ = os.path.join(tmp, "sample_job")
+    shutil.copytree(os.path.join(ROOT, "assets", "sample_job"), SJ)
     print("离线自检工作目录: %s\n" % tmp)
 
     # ---------- 1. 合同 ----------
     print("[1] validate_contract.py")
     ok, rc, out, err = run(["scripts/validate_contract.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             "--skip-source-check"])
     results.append(check("正向：sample_job 合同通过", ok and "CONTRACT_VALID" in out,
                          "rc=%s %s" % (rc, err)))
@@ -459,8 +472,8 @@ def main():
     print("\n[2] compile_ir.py")
     resolved = os.path.join(tmp, "fg.resolved.json")
     ok, rc, out, err = run(["scripts/compile_ir.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
-                            os.path.join("assets", "sample_job", "feature_graph.json"),
+                            os.path.join(SJ, "cad_job.yaml"),
+                            os.path.join(SJ, "feature_graph.json"),
                             "--out", resolved])
     results.append(check("正向：semantic_ref 全部解析", ok and "IR_OK" in out,
                          "rc=%s %s" % (rc, err)))
@@ -473,7 +486,7 @@ def main():
                             "placement": {"semantic_ref": "housing.nowhere_axis"}},
                    "components": []}, fh)
     ok, rc, out, err = run(["scripts/compile_ir.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             bad_ir, "--out", os.path.join(tmp, "bad.resolved.json")],
                            expect=6)
     results.append(check("负向：无法解析的引用 -> 退出码 6",
@@ -487,7 +500,7 @@ def main():
                             "placement": {"origin": [12.0, 34.0, 56.0]}},
                    "components": []}, fh)
     ok, rc, out, err = run(["scripts/compile_ir.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             lit_ir, "--out", os.path.join(tmp, "lit.resolved.json")],
                            expect=7)
     results.append(check("负向：IR 硬编码坐标被拒绝 -> 退出码 7",
@@ -497,7 +510,7 @@ def main():
     print("\n[3] generate_recipe.py / validate_recipe.py")
     run_dir = os.path.join(tmp, "run-sample")
     ok, rc, out, err = run(["scripts/generate_recipe.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             resolved, "--out-dir", run_dir])
     results.append(check("正向：配方生成", ok and "RECIPE_OK" in out,
                          "rc=%s %s" % (rc, err)))
@@ -530,7 +543,7 @@ def main():
     with open(stale_ir, "w", encoding="utf-8") as fh:
         _json.dump(_stale, fh, ensure_ascii=False)
     ok, rc, out, err = run(["scripts/generate_recipe.py",
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             stale_ir, "--out-dir", run_dir], expect=10)
     results.append(check("负向：IR job_id 与合同不符 -> RECIPE_IR_JOB_MISMATCH(10)",
                          ok and "RECIPE_IR_JOB_MISMATCH" in err, "rc=%s %s" % (rc, err)))
@@ -544,7 +557,7 @@ def main():
                  "MATE_COUNT=1\n")
     ok, rc, out, err = run(["scripts/validate_assembly_tree.py",
                             os.path.join(run_dir, "assembly.SLDASM"),
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             "--log", log_tree_ok])
     results.append(check("正向：命名组件树 = 真实装配体", ok and "ASSEMBLY_TREE_OK" in out,
                          "rc=%s %s" % (rc, err)))
@@ -555,7 +568,7 @@ def main():
                  "COMPONENT_LIST=COMPOUND\n")
     ok, rc, out, err = run(["scripts/validate_assembly_tree.py",
                             os.path.join(run_dir, "assembly.SLDASM"),
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             "--log", log_tree_bad], expect=22)
     results.append(check("负向：COMPOUND 复合体 -> 退出码 22",
                          ok and "ASSEMBLY_TREE_MISMATCH" in err, "rc=%s %s" % (rc, err)))
@@ -565,14 +578,14 @@ def main():
         fh.write("REBUILD_AFTER_INSERT=True\n")
     ok, rc, out, err = run(["scripts/validate_assembly_tree.py",
                             os.path.join(run_dir, "assembly.SLDASM"),
-                            os.path.join("assets", "sample_job", "cad_job.yaml"),
+                            os.path.join(SJ, "cad_job.yaml"),
                             "--log", log_tree_missing], expect=23)
     results.append(check("负向：日志无组件清单 -> 退出码 23",
                          ok and "ASSEMBLY_TREE_MISSING" in err, "rc=%s %s" % (rc, err)))
 
     # ---------- 4. 干涉判定 ----------
     print("\n[4] validate_interference.py")
-    contract = os.path.join("assets", "sample_job", "cad_job.yaml")
+    contract = os.path.join(SJ, "cad_job.yaml")
     log_ok = os.path.join(tmp, "logs_ok")
     os.makedirs(log_ok, exist_ok=True)
     with open(os.path.join(log_ok, "vba_exec.log"), "w", encoding="utf-8") as fh:

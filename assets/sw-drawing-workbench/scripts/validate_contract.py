@@ -2146,17 +2146,23 @@ def main(argv: list) -> int:
     if not argv:
         sys.stderr.write("用法: validate_contract.py <cad_job.yaml> "
                          "[--fingerprint-out <path>] [--skip-source-check]\n"
+                         "      [--no-fingerprint]（自检/CI 用：不落盘指纹文件，"
+                         "避免运行态污染仓库 fixture）\n"
                          "      validate_contract.py --selftest\n")
         return EXIT_CLI_USAGE
 
     contract_path = argv[0]
     fp_out = None
     skip_source = False
+    no_fp = False
     i = 1
     while i < len(argv):
         if argv[i] == "--fingerprint-out" and i + 1 < len(argv):
             fp_out = argv[i + 1]
             i += 2
+        elif argv[i] == "--no-fingerprint":
+            no_fp = True
+            i += 1
         elif argv[i] == "--skip-source-check":
             skip_source = True
             i += 1
@@ -2314,14 +2320,17 @@ def main(argv: list) -> int:
             sys.stdout.write("WARN  %s\n" % line)
 
     fp = fingerprint(contract)
-    out = fp_out or os.path.join(os.path.dirname(os.path.abspath(contract_path)),
-                                 "contract_fingerprint.json")
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as fh:
-        json.dump({"contract_fingerprint": fp,
-                   "job_id": contract.get("job", {}).get("id"),
-                   "source": os.path.abspath(contract_path)},
-                  fh, ensure_ascii=False, indent=2)
+    if not no_fp:
+        # 默认行为：指纹落盘到合同同目录。--no-fingerprint（自检/CI）时只算不写，
+        # 避免 selftest 对仓库内 sample_job 的验证把运行态指纹写回 fixture。
+        out = fp_out or os.path.join(os.path.dirname(os.path.abspath(contract_path)),
+                                     "contract_fingerprint.json")
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as fh:
+            json.dump({"contract_fingerprint": fp,
+                       "job_id": contract.get("job", {}).get("id"),
+                       "source": os.path.abspath(contract_path)},
+                      fh, ensure_ascii=False, indent=2)
 
     sys.stdout.write("CONTRACT_VALID %s\n" % fp)
     return EXIT_VALID

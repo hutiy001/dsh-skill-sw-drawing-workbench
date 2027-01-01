@@ -1,5 +1,5 @@
 {
-  "contract_fingerprint": "86d690f7b8ecee33b14535732272c607029e497ce2e7ca4aa909497f89e51d5c",
+  "contract_fingerprint": "3f68a7f63ebcc3782d8459ff56b41174ad25a45c867004b52f7770077f128866",
   "job_id": "asm-sw2024-sample-001",
-  "source": "C:\\Users\\Administrator\\Documents\\deepseek-harness\\default-workspace\\sw-workbench-repo\\assets\\sw-drawing-workbench\\assets\\sample_job\\cad_job.yaml"
+  "source": "C:\\Users\\Administrator\\.dsh\\skills\\sw-drawing-workbench\\assets\\sample_job\\cad_job.yaml"
 }
