@@ -77,15 +77,25 @@ def build_repair_plan(quality_report, repair_context):
                     "rationale", "evidence_ref")
         for key in required:
             _require_text(candidate.get(key), "candidate." + key)
-        if candidate.get("issue_index") is None or isinstance(candidate.get("issue_index"), bool):
-            raise RepairPlanError("REPAIR_POLICY_INVALID", "candidate.issue_index must identify a G5 issue")
+        if (isinstance(candidate.get("issue_index"), bool)
+                or not isinstance(candidate.get("issue_index"), int)):
+            raise RepairPlanError("REPAIR_POLICY_INVALID", "candidate.issue_index must be an integer G5 issue index")
         if candidate["issue_index"] < 0 or candidate["issue_index"] >= len(quality_report.get("issues", [])):
             raise RepairPlanError("REPAIR_POLICY_INVALID", "candidate.issue_index is outside G5 issues")
         if candidate.get("independent_engineer_review") is not True:
             raise RepairPlanError("REPAIR_REVIEW_REQUIRED", "Candidate must carry independent engineer review")
         if candidate.get("baseline_hash") != assembly_sha256:
             raise RepairPlanError("REPAIR_BASELINE_MISMATCH", "Candidate baseline hash does not match assembly")
+        issue_record = quality_report["issues"][candidate["issue_index"]]
+        candidate["issue_code"] = issue_record.get("code")
         if action == "ADJUST_MATE_DISTANCE":
+            if issue_record.get("code") != "MATE_FEATURE_ERROR":
+                raise RepairPlanError("REPAIR_ISSUE_ACTION_MISMATCH",
+                                      "Distance-mate adjustment must be tied to a G5 mate-feature error")
+            if issue_record.get("feature") and issue_record.get("feature") != candidate.get("target_feature"):
+                raise RepairPlanError("REPAIR_TARGET_ISSUE_MISMATCH",
+                                      "Target feature does not match the G5 mate-error feature")
+            _require_text(candidate.get("configuration_name"), "candidate.configuration_name")
             bounds = candidate.get("bounds")
             if not isinstance(bounds, dict) or not all(isinstance(bounds.get(k), (int, float))
                                                        and not isinstance(bounds.get(k), bool)

@@ -121,6 +121,11 @@ metadata:
 - 当前 G6 仅接受 ADJUST_MATE_DISTANCE 与 SUPPRESS_REDUNDANT_MATE 两类提案词汇；它们不代表原生 SW 执行器已完成。缺少经过真机验证的 NativeRepairBackend 时必须返回 SOLIDWORKS_REPAIR_BACKEND_UNAVAILABLE，禁止模拟执行或静默降级。
 - 未来执行必须要求审批精确绑定 repair plan fingerprint，并在唯一新路径的 copy-on-write 副本上操作；源 SLDASM Hash 前后必须一致，修改后必须重新运行完整 G5，只有 PASS 才能接受。任何失败均删除派生副本并保留源文件。
 - G6 详细设计见 `docs/architecture/V2.1-phase-D3G6-assembly-diagnosis-auto-repair.md`。
+- D3-G6.2 原生适配器当前只允许在派生 SLDASM 副本中修改现有 MateDistance 的第一个线性尺寸；必须精确定位唯一 MateGroup 子特征、匹配 IMate2.Type、绑定当前配置、核对 expected_current、工程上下限、重建、读回并保存。
+- SetSystemValue3 使用系统单位米；当前配置枚举 swSetValue_InThisConfiguration=1，读取当前配置使用 swThisConfiguration=1。枚举值必须以 SW2024 官方 API 定义为准。
+- Mate 抑制、组件移动、删除配合及其他 Mate 类型均未开放。过约束状态本身不是冗余 Mate 的证明；SUPPRESS_REDUNDANT_MATE 必须被原生执行器拒绝。
+- 原生适配器类虽已实现，但尚未注册到 D3-F Worker：需要先补齐独立审批对动态 G6 repair-plan fingerprint 的绑定，再开放 CAD 执行。静态 workflow plan 的批准不能替代动态 repair plan 审批。
+- G6.2 详细设计见 `docs/architecture/V2.1-phase-D3G6.2-solidworks-native-repair-adapter.md`。
 
 
 - G3 支持实体数量、体积范围、X/Y/Z 包围盒范围、面数量及必需特征树名称检查。验收规则来自已批准设计输入，不得根据生成结果反向臆造。

@@ -68,6 +68,7 @@ class RepairPlannerTests(unittest.TestCase):
             "issue_index": 0,
             "action": "ADJUST_MATE_DISTANCE",
             "target_feature": "Distance1",
+            "configuration_name": "Default",
             "expected_current": "12.0 mm",
             "proposed_value": "12.5",
             "bounds": {"min": 11.0, "max": 13.0},
@@ -103,6 +104,7 @@ class RepairPlannerTests(unittest.TestCase):
         candidate = {
             "candidate_id": "candidate-01", "issue_index": 0,
             "action": "ADJUST_MATE_DISTANCE", "target_feature": "Distance1",
+            "configuration_name": "Default",
             "expected_current": "12.0 mm", "proposed_value": "20",
             "bounds": {"min": 10, "max": 15},
             "rationale": "approved", "evidence_ref": "drawing:1",
@@ -233,7 +235,8 @@ class RepairWorkerPreflightTests(unittest.TestCase):
                 "allowed_roots": [root], "policy": {},
             }
             validated = solidworks_worker._validate_repair_plan_payload(payload)
-            self.assertEqual(validated[0], assembly)
+            self.assertEqual(os.path.normcase(os.path.realpath(validated[0])),
+                             os.path.normcase(os.path.realpath(assembly)))
             os.makedirs(os.path.dirname(payload["output_path"]))
             with open(payload["output_path"], "w") as handle:
                 handle.write("{}")
