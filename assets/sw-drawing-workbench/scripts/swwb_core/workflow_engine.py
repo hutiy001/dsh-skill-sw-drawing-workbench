@@ -10,6 +10,7 @@ from __future__ import absolute_import
 import copy
 import datetime
 import json
+import os
 import uuid
 
 from .protocol import stable_fingerprint
@@ -855,3 +856,38 @@ class WorkflowEngine(object):
             self._event(run_id, task_id, "TASK_RECONCILED_" + outcome, actor, result)
             self._refresh_run(run_id)
         return self.get_run(run_id)
+
+    def reconcile_attempt_with_audit(self, run_id, task_id, attempt_id, actor,
+                                     ledger_path, ledger_sha256,
+                                     record_fingerprint, allowed_roots, notes):
+        """Reconcile an unknown attempt as successful only from verified G6.4 evidence."""
+        if not isinstance(actor, str) or not actor.strip():
+            _error("WORKFLOW_ACTOR_REQUIRED", "Reconciliation actor is required")
+        if not isinstance(notes, str) or not notes.strip():
+            _error("WORKFLOW_RECONCILIATION_EVIDENCE_REQUIRED",
+                   "Reconciliation notes are required")
+        attempt = self.store.connection.execute(
+            "SELECT attempt_number FROM workflow_attempts "
+            "WHERE attempt_id=? AND run_id=? AND task_id=?",
+            (attempt_id, run_id, task_id),
+        ).fetchone()
+        if not attempt:
+            _error("WORKFLOW_RECONCILIATION_NOT_REQUIRED", "Unknown workflow attempt")
+        from .repair_audit import load_verified_reconciliation_record, RepairAuditError
+        try:
+            record = load_verified_reconciliation_record(
+                ledger_path, ledger_sha256, record_fingerprint, allowed_roots,
+                run_id, task_id, attempt["attempt_number"],
+            )
+        except RepairAuditError as exc:
+            _error("WORKFLOW_RECONCILIATION_AUDIT_INVALID",
+                   "G6.4 audit evidence rejected: " + str(exc),
+                   {"audit_code": exc.code})
+        evidence_ref = (
+            "audit-ledger://" + os.path.abspath(ledger_path)
+            + "?sha256=" + ledger_sha256 + "#" + record_fingerprint
+        )
+        return self.reconcile_attempt(
+            run_id, task_id, attempt_id, "SUCCEEDED", actor,
+            evidence_ref, notes + " [G6.4:" + record["execution"]["status"] + "]",
+        )
