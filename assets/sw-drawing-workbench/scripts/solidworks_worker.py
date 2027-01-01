@@ -17,7 +17,7 @@ from swwb_core.worker_protocol import (
 )
 
 MAX_LOG_CHARS = 32 * 1024
-SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part", "validate_assembly_quality", "plan_assembly_repairs", "execute_assembly_repair"))
+SUPPORTED_OPERATIONS = frozenset(("probe_host", "build_assembly_recipe", "build_feature_graph_part", "validate_assembly_quality", "plan_assembly_repairs", "execute_assembly_repair", "plan_engineering_drawing"))
 
 
 def _response(request_id, status, result=None, error=None):
@@ -608,6 +608,46 @@ def _run_assembly_repair(payload):
         except Exception:
             pass
 
+def _run_drawing_plan(payload):
+    """Create a validated PLAN_ONLY drawing specification without launching COM."""
+    roots = payload.get("allowed_roots")
+    if not isinstance(roots, list) or not roots:
+        raise ValueError("allowed_roots must be a non-empty list")
+    output_path = _path_in_roots(payload.get("output_path"), roots, False)
+    if os.path.splitext(output_path)[1].lower() != ".json":
+        raise ValueError("drawing plan output_path must end in .json")
+    if os.path.exists(output_path):
+        raise ValueError("Refusing to overwrite an existing drawing plan")
+    model = payload.get("model")
+    request = payload.get("request")
+    if not isinstance(model, dict) or not isinstance(request, dict):
+        raise ValueError("model and request objects are required")
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from swwb_core.drawing_plan import create_drawing_plan, verify_drawing_plan
+    plan = create_drawing_plan(model, request, roots)
+    verify_drawing_plan(plan)
+    parent = os.path.dirname(output_path)
+    if not os.path.isdir(parent):
+        os.makedirs(parent)
+    serialized = json.dumps(plan, ensure_ascii=False, sort_keys=True,
+                            separators=(",", ":"), allow_nan=False)
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    fd = os.open(output_path, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(serialized)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return "SUCCEEDED", {
+        "plan": plan,
+        "artifact": {"path": output_path, "sha256": _sha256_file(output_path),
+                     "size_bytes": os.path.getsize(output_path),
+                     "document_type": "JSON", "execution_state": "PLAN_ONLY"},
+        "cad_host_invoked": False,
+    }, None
+
+
 def _run_probe():
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
@@ -708,6 +748,8 @@ def dispatch(request):
             status, result, error = _run_repair_plan(request["payload"])
         elif operation == "execute_assembly_repair":
             status, result, error = _run_assembly_repair(request["payload"])
+        elif operation == "plan_engineering_drawing":
+            status, result, error = _run_drawing_plan(request["payload"])
         else:
             status, result, error = "BLOCKED", {}, {
                 "code": "WORKER_OPERATION_UNSUPPORTED",
