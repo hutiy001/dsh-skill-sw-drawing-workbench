@@ -13,7 +13,7 @@ import re
 import sw_native as N
 from swwb_core.assembly_repair import NativeRepairBackend, RepairPlanError
 
-SW_SET_VALUE_IN_THIS_CONFIGURATION = 0
+SW_SET_VALUE_IN_THIS_CONFIGURATION = 1
 SW_IN_THIS_CONFIGURATION = 1
 SW_MATE_DISTANCE = 5
 
@@ -255,6 +255,12 @@ class SolidWorks2024RepairBackend(NativeRepairBackend):
                 if lower > upper or not lower <= proposed_mm <= upper:
                     raise RepairPlanError("SW_REPAIR_VALUE_OUT_OF_BOUNDS",
                                           "Proposed distance is outside approved engineering bounds")
+                if self.native._prop(dimension, "ReadOnly") is True:
+                    raise RepairPlanError("SW_REPAIR_DIMENSION_READ_ONLY",
+                                          "Mate dimension is read-only: " + target)
+                if self.native._prop(dimension, "IsReference") is True:
+                    raise RepairPlanError("SW_REPAIR_DIMENSION_DRIVEN",
+                                          "Mate dimension is a reference dimension: " + target)
                 current_m = _scalar(dimension.GetSystemValue3(
                     SW_IN_THIS_CONFIGURATION, None), "IDimension.GetSystemValue3")
                 current_mm = current_m * 1000.0
